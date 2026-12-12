@@ -25,7 +25,13 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 12px;
     margin-bottom: 12px;
+  }
+  .nav-actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
   }
   .nav-link {
     display: inline-block;
@@ -39,20 +45,47 @@
     font-weight: 600;
   }
   .nav-link:hover { border-color: var(--accent); }
-  .toolbar {
+
+  .toolbar, .config-panel {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 12px 16px;
     margin-bottom: 16px;
+  }
+  .toolbar {
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
     align-items: center;
     justify-content: space-between;
   }
+  .config-panel { display: none; }
+  .config-panel.open { display: block; }
+  .config-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+  }
+  .config-row label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
   .toolbar-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  input[type="text"], input[type="number"] {
+  .opt-label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  input[type="text"], input[type="number"], input[type="url"], input[type="password"] {
     background: var(--bg);
     color: var(--text);
     border: 1px solid var(--border);
@@ -60,6 +93,13 @@
     border-radius: 5px;
     font-size: 13px;
   }
+  input[type="file"] {
+    font-size: 12px;
+    color: var(--muted);
+    max-width: 260px;
+  }
+  input:focus { outline: none; border-color: var(--accent); }
+
   button {
     background: var(--surface-2);
     color: var(--text);
@@ -70,8 +110,61 @@
     font-weight: 600;
     cursor: pointer;
   }
-  button:hover { background: #333; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:hover:not(:disabled) { background: #333; }
+  button.active, button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .progress-wrap {
+    display: none;
+    width: 100%;
+    margin-top: 8px;
+  }
+  .progress-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .progress-track {
+    width: 100%;
+    height: 8px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.2s ease;
+  }
+
+  .result-item {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 6px 10px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .tag {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+  .tag-new { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+  .tag-overwrite { background: rgba(59, 130, 246, 0.2); color: #93c5fd; }
+  .tag-reset { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+  .tag-keep { background: rgba(156, 163, 175, 0.18); color: #d1d5db; }
+  .tag-err { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
 
   .table-wrap {
     background: var(--surface);
@@ -91,21 +184,86 @@
 <body>
 
 <div class="top-nav">
-  <strong>ファイル管理ページ（表示設定・同期・メタ情報）</strong>
-  <a class="nav-link" href="./index.html">👁 一覧表示ページへ</a>
+  <strong>ファイル管理ページ（表示設定・同期・アップロード・メタ情報）</strong>
+  <div class="nav-actions">
+    <button type="button" id="toggleConfigBtn">⚙ API設定</button>
+    <a class="nav-link" href="./index.html">👁 一覧表示ページへ</a>
+  </div>
+</div>
+
+<div id="configPanel" class="config-panel">
+  <div class="config-row">
+    <label>
+      GAS WebアプリURL:
+      <input type="url" id="cfgUrlInput" placeholder="https://script.google.com/macros/s/.../exec" style="width: 320px;">
+    </label>
+    <label>
+      API TOKEN:
+      <input type="password" id="cfgTokenInput" placeholder="秘密トークンを入力" style="width: 220px;">
+    </label>
+    <button type="button" id="cfgSaveBtn" class="primary">保存して再読込</button>
+    <button type="button" id="cfgClearBtn">削除</button>
+    <span id="cfgStatus" style="font-size: 12px; color: var(--muted);"></span>
+  </div>
 </div>
 
 <div class="toolbar">
   <div class="toolbar-group">
     <input type="text" id="filterInput" placeholder="管理ID・ファイル名・カテゴリで絞り込み..." style="width: 240px;">
-    <button id="initSchemaBtn">🛠 シート・列初期化</button>
-    <button id="syncBtn">🔄 ドライブ同期</button>
-    <button id="idFillBtn">🆔 未採番ID付与</button>
+    <button type="button" id="initSchemaBtn">🛠 シート・列初期化</button>
+    <button type="button" id="syncBtn">🔄 ドライブ同期</button>
+    <button type="button" id="idFillBtn">🆔 未採番ID付与</button>
   </div>
   <div class="toolbar-group">
     <span id="msgArea" style="font-size: 12px; color: var(--muted);"></span>
-    <button id="saveBtn" class="primary">💾 変更を保存</button>
+    <button type="button" id="saveBtn" class="primary">💾 変更を保存</button>
   </div>
+</div>
+
+<div class="toolbar" style="justify-content: flex-start;">
+  <div class="toolbar-group" style="width: 100%;">
+    <strong>📤 ドライブへアップロード:</strong>
+    <input type="file" id="uploadFileInput" multiple accept=".pdf,image/jpeg,image/png,image/webp,image/gif">
+    <input type="text" id="uploadCategoryInput" placeholder="初期カテゴリ（例: 資料）" value="未分類" style="width: 150px;">
+    <input type="number" id="uploadOrderInput" placeholder="表示順" value="999" style="width: 78px;">
+    <label class="opt-label">
+      <input type="checkbox" id="uploadVisibleCheck" checked> すぐ表示する
+    </label>
+    <label class="opt-label">
+      <input type="checkbox" id="uploadOverwriteCheck" checked> 同名は上書き更新
+    </label>
+    <label class="opt-label">
+      <input type="checkbox" id="uploadResetMetaCheck"> 上書き時にステータス・メモをリセット
+    </label>
+    <button type="button" id="uploadBtn" class="primary">アップロード開始</button>
+    <button type="button" id="cancelUploadBtn" style="display: none;">⏹ 残りをキャンセル</button>
+    <button type="button" id="toggleSoundBtn" title="完了音のオン/オフを切り替え">🔊 完了音: ON</button>
+  </div>
+
+  <div id="uploadProgressWrap" class="progress-wrap">
+    <div class="progress-meta">
+      <span id="uploadProgress">待機中...</span>
+      <div style="display: flex; gap: 10px; align-items: center;">
+        <span id="uploadTimeMeta" style="font-size: 12px; color: var(--muted);">経過: 0秒 / 残り目安: --</span>
+        <strong id="uploadPercentText" style="color: var(--text);">0%</strong>
+      </div>
+    </div>
+    <div class="progress-track">
+      <div id="uploadProgressBar" class="progress-fill"></div>
+    </div>
+  </div>
+
+  <div id="uploadResultHeader" style="display: none; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; margin-bottom: 4px; width: 100%; font-size: 12px; color: var(--muted);">
+    <span id="uploadResultSummary">アップロード結果</span>
+    <div style="display: flex; gap: 6px; align-items: center;">
+      <button type="button" id="retryFailedBtn" class="primary" style="display: none; padding: 4px 10px; font-size: 12px;">
+        ↻ 失敗分を再試行 (<span id="retryFailedCount">0</span>)
+      </button>
+      <button type="button" id="clearUploadResultBtn" style="padding: 4px 10px; font-size: 12px;">✕ ログを閉じる</button>
+    </div>
+  </div>
+
+  <div id="uploadResultList" style="display: none; flex-direction: column; gap: 4px; width: 100%; font-size: 12px;"></div>
 </div>
 
 <div id="loading" class="loader">管理データを読み込み中...</div>
@@ -128,12 +286,35 @@
 </div>
 
 <script>
-  const API_URL = 'https://script.google.com/macros/s/AKfycbwIXCHtT8UlVHc-LjxlvuDpF0UU2VUcCbGdHaqzjL76eRXIVx_QgAb4SsWSiPi-g9an/exec';
-  const API_TOKEN = '任意の秘密文字列に変更してください';
+  const STORAGE_URL_KEY = 'a4_gallery_api_url';
+  const STORAGE_TOKEN_KEY = 'a4_gallery_api_token';
+  const STORAGE_SOUND_MUTED_KEY = 'a4_gallery_upload_sound_muted';
+
+  function getApiConfig() {
+    return {
+      url: (localStorage.getItem(STORAGE_URL_KEY) || '').trim(),
+      token: (localStorage.getItem(STORAGE_TOKEN_KEY) || '').trim()
+    };
+  }
+
+  function saveApiConfig(url, token) {
+    localStorage.setItem(STORAGE_URL_KEY, (url || '').trim());
+    localStorage.setItem(STORAGE_TOKEN_KEY, (token || '').trim());
+  }
+
+  function clearApiConfig() {
+    localStorage.removeItem(STORAGE_URL_KEY);
+    localStorage.removeItem(STORAGE_TOKEN_KEY);
+  }
 
   async function apiGet(params = {}) {
-    const url = new URL(API_URL);
-    url.searchParams.set('token', API_TOKEN);
+    const { url: baseUrl, token } = getApiConfig();
+    if (!baseUrl || !token) {
+      throw new Error('API URL と API TOKEN が未設定です。「⚙ API設定」から入力・保存してください。');
+    }
+
+    const url = new URL(baseUrl);
+    url.searchParams.set('token', token);
     Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
 
     const res = await fetch(url.toString(), { method: 'GET' });
@@ -143,16 +324,94 @@
   }
 
   async function apiPost(payload = {}) {
-    const res = await fetch(API_URL, {
+    const { url: baseUrl, token } = getApiConfig();
+    if (!baseUrl || !token) {
+      throw new Error('API URL と API TOKEN が未設定です。「⚙ API設定」から入力・保存してください。');
+    }
+
+    const res = await fetch(baseUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ token: API_TOKEN, ...payload })
+      body: JSON.stringify({ token, ...payload })
     });
     const json = await res.json();
     if (!json.ok) throw new Error(json.error || 'API POST Error');
     return json;
   }
 
+  // --- 完了音（Web Audio API） ---
+  const toggleSoundBtn = document.getElementById('toggleSoundBtn');
+  let audioCtx = null;
+  let isSoundMuted = localStorage.getItem(STORAGE_SOUND_MUTED_KEY) === 'true';
+
+  function updateSoundButtonUI() {
+    if (!toggleSoundBtn) return;
+    if (isSoundMuted) {
+      toggleSoundBtn.textContent = '🔇 完了音: OFF';
+      toggleSoundBtn.classList.remove('active');
+    } else {
+      toggleSoundBtn.textContent = '🔊 完了音: ON';
+      toggleSoundBtn.classList.add('active');
+    }
+  }
+
+  function ensureAudioContext() {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return null;
+    if (!audioCtx) {
+      audioCtx = new AudioContextClass();
+    }
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function playTone(ctx, freq, startOffsetSec, durationSec, peakGain = 0.11) {
+    const now = ctx.currentTime + startOffsetSec;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(peakGain, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(now);
+    osc.stop(now + durationSec + 0.02);
+  }
+
+  function playUploadFinishSound(hasIssue = false) {
+    if (isSoundMuted) return;
+    const ctx = ensureAudioContext();
+    if (!ctx) return;
+
+    if (hasIssue) {
+      playTone(ctx, 329.63, 0.00, 0.14, 0.10);
+      playTone(ctx, 293.66, 0.16, 0.18, 0.10);
+    } else {
+      playTone(ctx, 523.25, 0.00, 0.12, 0.11);
+      playTone(ctx, 783.99, 0.13, 0.22, 0.12);
+    }
+  }
+
+  updateSoundButtonUI();
+  toggleSoundBtn.onclick = () => {
+    isSoundMuted = !isSoundMuted;
+    localStorage.setItem(STORAGE_SOUND_MUTED_KEY, String(isSoundMuted));
+    updateSoundButtonUI();
+    if (!isSoundMuted) {
+      const ctx = ensureAudioContext();
+      if (ctx) playTone(ctx, 587.33, 0.00, 0.10, 0.08);
+    }
+  };
+
+  // --- 管理テーブル・API設定 ---
   let rowsData = [];
   const tbody = document.getElementById('tbody');
   const loading = document.getElementById('loading');
@@ -160,9 +419,58 @@
   const filterInput = document.getElementById('filterInput');
   const msgArea = document.getElementById('msgArea');
 
+  const configPanel = document.getElementById('configPanel');
+  const cfgUrlInput = document.getElementById('cfgUrlInput');
+  const cfgTokenInput = document.getElementById('cfgTokenInput');
+  const cfgStatus = document.getElementById('cfgStatus');
+
+  function openConfigPanel(message = '') {
+    const cfg = getApiConfig();
+    cfgUrlInput.value = cfg.url;
+    cfgTokenInput.value = cfg.token;
+    cfgStatus.textContent = message;
+    configPanel.classList.add('open');
+  }
+
+  document.getElementById('toggleConfigBtn').onclick = () => {
+    if (configPanel.classList.contains('open')) {
+      configPanel.classList.remove('open');
+    } else {
+      openConfigPanel();
+    }
+  };
+
+  document.getElementById('cfgSaveBtn').onclick = async () => {
+    saveApiConfig(cfgUrlInput.value, cfgTokenInput.value);
+    cfgStatus.textContent = '保存しました。読み込み中...';
+    configPanel.classList.remove('open');
+    await loadAdminData();
+  };
+
+  document.getElementById('cfgClearBtn').onclick = () => {
+    clearApiConfig();
+    cfgUrlInput.value = '';
+    cfgTokenInput.value = '';
+    cfgStatus.textContent = '保存情報を削除しました。';
+    rowsData = [];
+    tbody.innerHTML = '';
+    tableWrap.style.display = 'none';
+    loading.style.display = 'block';
+    loading.textContent = 'API設定が未設定です。URLとトークンを入力して保存してください。';
+  };
+
   window.addEventListener('DOMContentLoaded', loadAdminData);
 
   async function loadAdminData() {
+    const cfg = getApiConfig();
+    if (!cfg.url || !cfg.token) {
+      tableWrap.style.display = 'none';
+      loading.style.display = 'block';
+      loading.textContent = 'API URL と API TOKEN を入力して保存してください。';
+      openConfigPanel('URLとトークンを入力してください。');
+      return;
+    }
+
     loading.style.display = 'block';
     loading.textContent = '管理データを読み込み中...';
     tableWrap.style.display = 'none';
@@ -174,6 +482,7 @@
       tableWrap.style.display = 'block';
       renderTable();
     } catch (err) {
+      loading.style.display = 'block';
       loading.textContent = '読み込みエラー: ' + err.message;
     }
   }
@@ -194,10 +503,10 @@
         <td>${row.thumbUrl ? `<img class="thumb" src="${row.thumbUrl}" loading="lazy">` : '-'}</td>
         <td class="mono">${row.manageId}</td>
         <td><input type="number" value="${row.order}" data-idx="${idx}" data-field="order" style="width:70px;"></td>
-        <td title="${row.name}">${row.name}</td>
+        <td title="${escapeAttr(row.name)}">${escapeHtml(row.name)}</td>
         <td><input type="text" value="${escapeAttr(row.category)}" data-idx="${idx}" data-field="category" style="width:135px;"></td>
         <td><input type="text" value="${escapeAttr(row.memo)}" data-idx="${idx}" data-field="memo" style="width:175px;"></td>
-        <td style="font-size:12px;color:var(--muted);">${row.updated}</td>
+        <td style="font-size:12px;color:var(--muted);">${escapeHtml(row.updated)}</td>
       `;
       tbody.appendChild(tr);
     });
@@ -217,6 +526,14 @@
 
   function escapeAttr(str) {
     return String(str || '').replace(/"/g, '&quot;');
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
   }
 
   filterInput.oninput = renderTable;
@@ -262,6 +579,397 @@
     } catch (err) {
       msgArea.textContent = '初期化エラー: ' + err.message;
     }
+  };
+
+  // --- アップロード・進捗・キャンセル・再試行・結果ログ ---
+  const uploadFileInput = document.getElementById('uploadFileInput');
+  const uploadCategoryInput = document.getElementById('uploadCategoryInput');
+  const uploadOrderInput = document.getElementById('uploadOrderInput');
+  const uploadVisibleCheck = document.getElementById('uploadVisibleCheck');
+  const uploadOverwriteCheck = document.getElementById('uploadOverwriteCheck');
+  const uploadResetMetaCheck = document.getElementById('uploadResetMetaCheck');
+  const uploadBtn = document.getElementById('uploadBtn');
+  const cancelUploadBtn = document.getElementById('cancelUploadBtn');
+
+  const uploadProgressWrap = document.getElementById('uploadProgressWrap');
+  const uploadProgress = document.getElementById('uploadProgress');
+  const uploadTimeMeta = document.getElementById('uploadTimeMeta');
+  const uploadPercentText = document.getElementById('uploadPercentText');
+  const uploadProgressBar = document.getElementById('uploadProgressBar');
+
+  const uploadResultHeader = document.getElementById('uploadResultHeader');
+  const uploadResultSummary = document.getElementById('uploadResultSummary');
+  const retryFailedBtn = document.getElementById('retryFailedBtn');
+  const retryFailedCountEl = document.getElementById('retryFailedCount');
+  const clearUploadResultBtn = document.getElementById('clearUploadResultBtn');
+  const uploadResultList = document.getElementById('uploadResultList');
+
+  let failedQueue = [];
+  let isUploading = false;
+  let cancelRequested = false;
+  let uploadStartTime = null;
+  let progressTimerId = null;
+  let latestProgressState = {
+    doneCount: 0,
+    totalCount: 1,
+    attemptedCount: 0,
+    isFinished: false,
+    isCancelled: false
+  };
+
+  uploadOverwriteCheck.onchange = () => {
+    uploadResetMetaCheck.disabled = !uploadOverwriteCheck.checked;
+    if (!uploadOverwriteCheck.checked) {
+      uploadResetMetaCheck.checked = false;
+    }
+  };
+
+  function formatDuration(totalSeconds) {
+    const sec = Math.max(0, Math.round(Number(totalSeconds) || 0));
+    if (sec < 60) return `${sec}秒`;
+    const mins = Math.floor(sec / 60);
+    const remSec = sec % 60;
+    return `${mins}分${String(remSec).padStart(2, '0')}秒`;
+  }
+
+  function formatTimeMeta(state) {
+    if (uploadStartTime === null) {
+      return '経過: 0秒 / 残り目安: --';
+    }
+    const elapsedSec = (performance.now() - uploadStartTime) / 1000;
+    const elapsedStr = `経過: ${formatDuration(elapsedSec)}`;
+
+    if (state.isFinished) {
+      const endLabel = state.isCancelled ? '中断' : '完了';
+      return `${elapsedStr} / ${endLabel}`;
+    }
+
+    const safeTotal = Math.max(1, Number(state.totalCount) || 1);
+    const clampedDone = Math.min(safeTotal, Math.max(0, Number(state.doneCount) || 0));
+    const remaining = Math.max(0, safeTotal - clampedDone);
+    const attempted = Number(state.attemptedCount) || 0;
+
+    if (remaining === 0) return `${elapsedStr} / 残り目安: 0秒`;
+    if (attempted > 0) {
+      const etaSec = (elapsedSec / attempted) * remaining;
+      return `${elapsedStr} / 残り目安: 約${formatDuration(etaSec)}`;
+    }
+    return `${elapsedStr} / 残り目安: 算出中...`;
+  }
+
+  function startProgressTimer() {
+    stopProgressTimer();
+    progressTimerId = setInterval(() => {
+      if (uploadTimeMeta && !latestProgressState.isFinished) {
+        uploadTimeMeta.textContent = formatTimeMeta(latestProgressState);
+      }
+    }, 1000);
+  }
+
+  function stopProgressTimer() {
+    if (progressTimerId !== null) {
+      clearInterval(progressTimerId);
+      progressTimerId = null;
+    }
+  }
+
+  function showUploadProgress(totalCount, labelText) {
+    uploadStartTime = performance.now();
+    uploadProgressWrap.style.display = 'block';
+    updateUploadProgress(0, totalCount, labelText, {
+      attemptedCount: 0,
+      isFinished: false,
+      isCancelled: false
+    });
+    startProgressTimer();
+  }
+
+  function updateUploadProgress(doneCount, totalCount, labelText, timeInfo = {}) {
+    const safeTotal = Math.max(1, Number(totalCount) || 1);
+    const clampedDone = Math.min(safeTotal, Math.max(0, Number(doneCount) || 0));
+    const percent = Math.round((clampedDone / safeTotal) * 100);
+
+    uploadPercentText.textContent = `${percent}% (${clampedDone}/${safeTotal})`;
+    uploadProgressBar.style.width = `${percent}%`;
+    if (labelText !== undefined) {
+      uploadProgress.textContent = labelText;
+    }
+
+    latestProgressState = {
+      doneCount: clampedDone,
+      totalCount: safeTotal,
+      attemptedCount: timeInfo.attemptedCount !== undefined ? timeInfo.attemptedCount : latestProgressState.attemptedCount,
+      isFinished: Boolean(timeInfo.isFinished),
+      isCancelled: Boolean(timeInfo.isCancelled)
+    };
+
+    if (uploadTimeMeta) {
+      uploadTimeMeta.textContent = formatTimeMeta(latestProgressState);
+    }
+    if (latestProgressState.isFinished) {
+      stopProgressTimer();
+    }
+  }
+
+  function hideUploadResults() {
+    stopProgressTimer();
+    uploadStartTime = null;
+    uploadProgressWrap.style.display = 'none';
+    uploadProgressBar.style.width = '0%';
+    uploadPercentText.textContent = '0%';
+    uploadTimeMeta.textContent = '経過: 0秒 / 残り目安: --';
+
+    uploadResultList.innerHTML = '';
+    uploadResultList.style.display = 'none';
+    uploadResultHeader.style.display = 'none';
+    uploadResultSummary.textContent = '';
+    retryFailedBtn.style.display = 'none';
+    failedQueue = [];
+  }
+
+  clearUploadResultBtn.onclick = hideUploadResults;
+
+  function renderUploadResults(results) {
+    uploadResultList.innerHTML = '';
+    if (!results || results.length === 0) {
+      hideUploadResults();
+      return;
+    }
+
+    const okCount = results.filter(r => !r.error).length;
+    const errCount = results.length - okCount;
+    uploadResultSummary.textContent =
+      `処理結果: 全${results.length}件（成功 ${okCount}件 / 失敗・未送信 ${errCount}件）`;
+
+    uploadResultHeader.style.display = 'flex';
+    uploadResultList.style.display = 'flex';
+
+    if (errCount > 0 && failedQueue.length > 0) {
+      retryFailedCountEl.textContent = String(failedQueue.length);
+      retryFailedBtn.style.display = 'inline-block';
+    } else {
+      retryFailedBtn.style.display = 'none';
+    }
+
+    results.forEach(item => {
+      const row = document.createElement('div');
+      row.className = 'result-item';
+
+      if (item.error) {
+        row.innerHTML = `
+          <span class="tag tag-err">失敗/未送信</span>
+          <strong>${escapeHtml(item.name)}</strong>
+          <span style="color:#fca5a5;">${escapeHtml(item.error)}</span>
+        `;
+        uploadResultList.appendChild(row);
+        return;
+      }
+
+      const actionBadge = item.overwritten
+        ? `<span class="tag tag-overwrite">上書き更新</span>`
+        : `<span class="tag tag-new">新規追加</span>`;
+
+      const metaBadge = item.overwritten
+        ? (item.resetMeta
+            ? `<span class="tag tag-reset">ステータス・メモ：リセット済</span>`
+            : `<span class="tag tag-keep">ステータス・メモ：維持</span>`)
+        : `<span class="tag tag-keep">ステータス・メモ：初期値</span>`;
+
+      row.innerHTML = `
+        ${actionBadge}
+        ${metaBadge}
+        <strong title="${escapeAttr(item.name)}">${escapeHtml(item.name)}</strong>
+        <span class="mono" style="color:var(--muted);">管理ID: ${escapeHtml(item.manageId || '-')}</span>
+      `;
+      uploadResultList.appendChild(row);
+    });
+  }
+
+  function readFileAsBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result || '');
+        const base64 = result.includes(',') ? result.split(',')[1] : result;
+        resolve(base64);
+      };
+      reader.onerror = () => reject(new Error(`ファイル読み込み失敗: ${file.name}`));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  cancelUploadBtn.onclick = () => {
+    if (!isUploading || cancelRequested) return;
+    cancelRequested = true;
+    cancelUploadBtn.disabled = true;
+    cancelUploadBtn.textContent = 'キャンセル中...';
+    uploadProgress.textContent += '（現在のファイル完了後に残りを中断します）';
+  };
+
+  async function runUploadQueue(queue) {
+    if (!Array.isArray(queue) || queue.length === 0) return;
+
+    ensureAudioContext();
+    isUploading = true;
+    cancelRequested = false;
+    uploadBtn.disabled = true;
+    retryFailedBtn.disabled = true;
+    cancelUploadBtn.style.display = 'inline-block';
+    cancelUploadBtn.disabled = false;
+    cancelUploadBtn.textContent = '⏹ 残りをキャンセル';
+
+    const totalCount = queue.length;
+    const results = [];
+    const nextFailedQueue = [];
+    let successCount = 0;
+    let cancelledCount = 0;
+    let doneCount = 0;
+    let attemptedCount = 0;
+
+    showUploadProgress(totalCount, `アップロード準備中... (0 / ${totalCount})`);
+
+    try {
+      for (let i = 0; i < totalCount; i++) {
+        const entry = queue[i];
+        const file = entry.file;
+        const opts = entry.options;
+
+        if (cancelRequested) {
+          nextFailedQueue.push(entry);
+          results.push({
+            name: file.name,
+            manageId: '',
+            overwritten: false,
+            resetMeta: false,
+            error: 'アップロードをキャンセルしました（未送信）'
+          });
+          cancelledCount++;
+          doneCount++;
+          updateUploadProgress(
+            doneCount,
+            totalCount,
+            `キャンセルスキップ中: ${file.name}`,
+            { attemptedCount, isFinished: false, isCancelled: true }
+          );
+          continue;
+        }
+
+        updateUploadProgress(
+          doneCount,
+          totalCount,
+          `アップロード中 (${i + 1} / ${totalCount}): ${file.name}`,
+          { attemptedCount, isFinished: false, isCancelled: false }
+        );
+
+        try {
+          const base64 = await readFileAsBase64(file);
+          const res = await apiPost({
+            action: 'upload_file',
+            file: {
+              name: file.name,
+              mimeType: file.type,
+              base64: base64,
+              category: opts.category,
+              order: opts.order,
+              visible: opts.visible,
+              overwrite: opts.overwrite,
+              resetMeta: opts.resetMeta
+            }
+          });
+
+          const r = res.result || {};
+          results.push({
+            name: file.name,
+            manageId: r.manageId || '',
+            overwritten: Boolean(r.overwritten),
+            resetMeta: Boolean(r.resetMeta),
+            error: ''
+          });
+          successCount++;
+        } catch (err) {
+          results.push({
+            name: file.name,
+            manageId: '',
+            overwritten: false,
+            resetMeta: false,
+            error: err.message || String(err)
+          });
+          nextFailedQueue.push(entry);
+        }
+
+        attemptedCount++;
+        doneCount++;
+        updateUploadProgress(
+          doneCount,
+          totalCount,
+          `処理済み (${doneCount} / ${totalCount}): ${file.name}`,
+          { attemptedCount, isFinished: false, isCancelled: false }
+        );
+      }
+
+      failedQueue = nextFailedQueue;
+
+      if (cancelledCount > 0) {
+        updateUploadProgress(
+          totalCount,
+          totalCount,
+          `中断しました: ${successCount}件完了 / ${cancelledCount}件未送信（残りは「失敗分を再試行」から再開可能）`,
+          { attemptedCount, isFinished: true, isCancelled: true }
+        );
+      } else {
+        updateUploadProgress(
+          totalCount,
+          totalCount,
+          `完了: ${successCount} / ${totalCount} 件を処理しました。`,
+          { attemptedCount, isFinished: true, isCancelled: false }
+        );
+      }
+
+      renderUploadResults(results);
+
+      if (successCount > 0) {
+        await loadAdminData();
+      }
+
+      const hasIssue = nextFailedQueue.length > 0 || cancelledCount > 0;
+      playUploadFinishSound(hasIssue);
+    } finally {
+      stopProgressTimer();
+      isUploading = false;
+      cancelRequested = false;
+      cancelUploadBtn.style.display = 'none';
+      uploadBtn.disabled = false;
+      retryFailedBtn.disabled = false;
+    }
+  }
+
+  uploadBtn.onclick = async () => {
+    const files = Array.from(uploadFileInput.files || []);
+    if (files.length === 0) {
+      uploadProgressWrap.style.display = 'block';
+      uploadProgress.textContent = 'アップロードするPDFまたは画像を選択してください。';
+      return;
+    }
+
+    hideUploadResults();
+
+    const options = {
+      category: uploadCategoryInput.value.trim() || '未分類',
+      order: Number(uploadOrderInput.value) || 999,
+      visible: uploadVisibleCheck.checked,
+      overwrite: uploadOverwriteCheck.checked,
+      resetMeta: uploadOverwriteCheck.checked && uploadResetMetaCheck.checked
+    };
+
+    const queue = files.map(file => ({ file, options }));
+    await runUploadQueue(queue);
+    uploadFileInput.value = '';
+  };
+
+  retryFailedBtn.onclick = async () => {
+    if (failedQueue.length === 0) return;
+    const targetQueue = failedQueue.slice();
+    await runUploadQueue(targetQueue);
   };
 </script>
 </body>
