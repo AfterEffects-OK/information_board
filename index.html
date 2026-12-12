@@ -3,8 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>一覧表示 - A4 ギャラリー</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<title>A4 ギャラリー</title>
 <style>
   :root {
     --bg: #121212;
@@ -26,7 +25,13 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 12px;
     margin-bottom: 12px;
+  }
+  .nav-actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
   }
   .nav-link {
     display: inline-block;
@@ -40,204 +45,297 @@
     font-weight: 600;
   }
   .nav-link:hover { border-color: var(--accent); }
-  .toolbar {
+
+  .toolbar, .config-panel {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 12px 16px;
     margin-bottom: 16px;
+  }
+  .toolbar {
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
     align-items: center;
     justify-content: space-between;
   }
+  .config-panel { display: none; }
+  .config-panel.open { display: block; }
+  .config-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    padding: 4px;
+    border-radius: 6px;
+    border: 1.5px dashed transparent;
+  }
+  .config-row.drag-over {
+    border-color: var(--accent);
+    background: rgba(59, 130, 246, 0.12);
+  }
+
   .toolbar-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  input[type="text"], select {
+  input[type="text"] {
     background: var(--bg);
     color: var(--text);
     border: 1px solid var(--border);
-    padding: 7px 12px;
-    border-radius: 6px;
+    padding: 6px 10px;
+    border-radius: 5px;
     font-size: 13px;
   }
+  input[type="file"] {
+    font-size: 12px;
+    color: var(--muted);
+    max-width: 240px;
+  }
+  input:focus { outline: none; border-color: var(--accent); }
+
   button {
     background: var(--surface-2);
     color: var(--text);
     border: 1px solid var(--border);
-    padding: 7px 12px;
+    padding: 6px 12px;
     border-radius: 6px;
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
   }
-  button:hover { background: #333; }
-  button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  button:hover:not(:disabled) { background: #333; }
+  button.active, button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
 
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-    gap: 16px;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 14px;
   }
-  .grid.small { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
-  .grid.large { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
-
   .card {
     background: var(--surface);
-    border: 2px solid var(--border);
+    border: 1px solid var(--border);
     border-radius: 8px;
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    position: relative;
+    cursor: pointer;
+    transition: transform 0.12s ease, border-color 0.12s ease;
   }
-  .card.checked { border-color: var(--accent); background: rgba(59, 130, 246, 0.08); }
-  .check-wrap {
-    position: absolute;
-    top: 8px;
-    left: 8px;
-    z-index: 10;
-    background: rgba(18, 18, 18, 0.8);
-    padding: 4px;
-    border-radius: 4px;
-    display: flex;
-  }
-  .check-wrap input { width: 18px; height: 18px; cursor: pointer; accent-color: var(--accent); }
-  .a4-box {
-    width: 100%;
+  .card:hover { transform: translateY(-2px); border-color: var(--accent); }
+  .thumb-wrap {
     aspect-ratio: 1 / 1.414;
-    background: #222;
+    background: #ffffff;
     display: flex;
     align-items: center;
     justify-content: center;
-    cursor: pointer;
-    position: relative;
     overflow: hidden;
   }
-  .a4-box img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
-  .type-badge {
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    background: rgba(0, 0, 0, 0.78);
-    color: #fff;
-    font-size: 11px;
-    font-weight: 700;
-    padding: 2px 7px;
-    border-radius: 4px;
+  .thumb-wrap img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
   }
-  .type-badge.pdf { background: #dc2626; }
-  .card-info { padding: 10px; border-top: 1px solid var(--border); cursor: pointer; }
-  .card-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 4px; }
-  .card-sub { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
-  .status-pill { display: inline-block; margin-top: 6px; font-size: 11px; padding: 2px 6px; border-radius: 4px; background: var(--surface-2); color: #93c5fd; }
-
-  #detailModal {
-    display: none;
-    position: fixed;
-    inset: 0;
-    background: rgba(10, 10, 10, 0.94);
-    z-index: 100;
+  .card-body {
+    padding: 10px 12px;
+    display: flex;
     flex-direction: column;
+    gap: 6px;
   }
-  #detailModal.open { display: flex; }
-  .modal-header {
-    padding: 12px 20px;
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
+  .card-title {
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.4;
+    word-break: break-word;
+  }
+  .card-meta {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--muted);
   }
-  .modal-body { flex: 1; overflow-y: auto; padding: 20px; }
-  .pages-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 20px; max-width: 1400px; margin: 0 auto; }
-  .page-card { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; cursor: zoom-in; }
-  .page-card img { width: 100%; height: auto; display: block; background: #fff; }
-  .page-label { padding: 6px 10px; font-size: 12px; text-align: center; color: var(--muted); }
+  .badge {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-size: 11px;
+    color: var(--text);
+  }
+  .card-memo {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.4;
+    word-break: break-word;
+  }
 
-  #zoomModal {
-    display: none;
+  .loader { text-align: center; padding: 40px; color: var(--muted); }
+
+  /* モーダル */
+  .modal-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.96);
-    z-index: 200;
+    background: rgba(0, 0, 0, 0.8);
+    display: none;
     align-items: center;
     justify-content: center;
-    padding: 20px;
-    cursor: zoom-out;
+    padding: 16px;
+    z-index: 100;
   }
-  #zoomModal.open { display: flex; }
-  #zoomModal img { max-width: 95vw; max-height: 95vh; background: #fff; }
-  .loader { text-align: center; padding: 40px; color: var(--muted); font-size: 14px; }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    width: min(960px, 100%);
+    max-height: 92vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+  .modal-title {
+    font-size: 14px;
+    font-weight: 700;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .modal-actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-shrink: 0;
+  }
+  .modal-link {
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    text-decoration: none;
+    padding: 5px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .modal-body {
+    padding: 14px;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+  .modal-body img {
+    max-width: 100%;
+    max-height: 75vh;
+    object-fit: contain;
+    background: #fff;
+    border-radius: 4px;
+  }
+  .modal-body iframe {
+    width: 100%;
+    height: 75vh;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: #fff;
+  }
+  .modal-memo {
+    width: 100%;
+    font-size: 12px;
+    color: var(--muted);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    white-space: pre-wrap;
+  }
 </style>
 </head>
 <body>
 
 <div class="top-nav">
-  <strong>A4 ドキュメント＆画像 一覧</strong>
-  <a class="nav-link" href="./admin.html">⚙ ファイル管理ページへ</a>
+  <strong>A4 ギャラリー（公開一覧）</strong>
+  <div class="nav-actions">
+    <button type="button" id="toggleConfigBtn">⚙ API設定ファイル</button>
+    <button type="button" id="reloadBtn">🔄 再読込</button>
+    <a class="nav-link" href="./admin.html">🛠 管理ページへ</a>
+  </div>
+</div>
+
+<div id="configPanel" class="config-panel">
+  <div class="config-row" id="configDropZone">
+    <span style="font-size: 12px; color: var(--muted);">設定JSONファイルをインポート（選択またはドロップ）:</span>
+    <input type="file" id="cfgFileInput" accept=".json,application/json">
+    <button type="button" id="cfgClearBtn">保存情報を削除</button>
+    <span id="cfgStatus" style="font-size: 12px; color: var(--muted);"></span>
+  </div>
 </div>
 
 <div class="toolbar">
-  <div class="toolbar-group">
-    <input type="text" id="searchInput" placeholder="管理ID・ファイル名・カテゴリで検索..." style="width: 230px;">
-    <select id="categoryFilter"><option value="ALL">すべてのカテゴリ</option></select>
-    <select id="sortSelect">
-      <option value="order_asc">表示順（シート順）</option>
-      <option value="name_asc">ファイル名（昇順）</option>
-      <option value="name_desc">ファイル名（降順）</option>
-      <option value="updated_desc">更新日時（新しい順）</option>
-      <option value="updated_asc">更新日時（古い順）</option>
-    </select>
+  <div class="toolbar-group" id="categoryButtons">
+    <button type="button" class="active" data-cat="">すべて</button>
   </div>
-
   <div class="toolbar-group">
-    <button id="onlyCheckedBtn">選択中のみ (<span id="checkedCount">0</span>)</button>
-    <button id="selectAllBtn">全選択</button>
-    <button id="clearCheckBtn">解除</button>
-    <select id="bulkStatusSelect">
-      <option value="確認済">ステータス: 確認済</option>
-      <option value="要再確認">ステータス: 要再確認</option>
-      <option value="保留">ステータス: 保留</option>
-    </select>
-    <button id="saveStatusBtn" disabled>シートへ反映 (<span id="saveTargetCount">0</span>)</button>
-    <span id="saveMsg" style="font-size: 12px; color: var(--muted);"></span>
-    <span style="color:var(--border);">|</span>
-    <button data-size="small">小</button>
-    <button data-size="medium" class="active">中</button>
-    <button data-size="large">大</button>
+    <input type="text" id="searchInput" placeholder="タイトル・メモ・管理IDで検索..." style="width: 240px;">
+    <span id="countText" style="font-size: 12px; color: var(--muted);">0件</span>
   </div>
 </div>
 
-<div id="statusMsg" class="loader">表示対象データを読み込み中...</div>
-<div id="grid" class="grid"></div>
+<div id="loading" class="loader">一覧を読み込み中...</div>
+<div id="grid" class="grid" style="display: none;"></div>
 
-<div id="detailModal">
-  <div class="modal-header">
-    <div>
-      <strong id="modalTitle">ファイル名</strong>
-      <span id="modalPageCount" style="color: var(--muted); font-size: 13px; margin-left: 10px;"></span>
+<div id="modalBackdrop" class="modal-backdrop">
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-header">
+      <div id="modalTitle" class="modal-title">プレビュー</div>
+      <div class="modal-actions">
+        <a id="modalDriveLink" class="modal-link" href="#" target="_blank" rel="noopener noreferrer">Googleドライブで開く</a>
+        <button type="button" id="modalCloseBtn">✕ 閉じる</button>
+      </div>
     </div>
-    <button id="closeDetailBtn">一覧に戻る (Esc)</button>
-  </div>
-  <div class="modal-body">
-    <div id="modalLoader" class="loader" style="display:none;">全ページを展開中...</div>
-    <div id="pagesGrid" class="pages-grid"></div>
+    <div id="modalBody" class="modal-body"></div>
   </div>
 </div>
-
-<div id="zoomModal"><img id="zoomImg" src="" alt="拡大プレビュー"></div>
 
 <script>
-  const API_URL = 'https://script.google.com/macros/s/AKfycbwIXCHtT8UlVHc-LjxlvuDpF0UU2VUcCbGdHaqzjL76eRXIVx_QgAb4SsWSiPi-g9an/exec';
-  const API_TOKEN = '任意の秘密文字列に変更してください';
+  const STORAGE_URL_KEY = 'a4_gallery_api_url';
+  const STORAGE_TOKEN_KEY = 'a4_gallery_api_token';
 
-  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  function getApiConfig() {
+    return {
+      url: (localStorage.getItem(STORAGE_URL_KEY) || '').trim(),
+      token: (localStorage.getItem(STORAGE_TOKEN_KEY) || '').trim()
+    };
+  }
+
+  function saveApiConfig(url, token) {
+    localStorage.setItem(STORAGE_URL_KEY, (url || '').trim());
+    localStorage.setItem(STORAGE_TOKEN_KEY, (token || '').trim());
+  }
+
+  function clearApiConfig() {
+    localStorage.removeItem(STORAGE_URL_KEY);
+    localStorage.removeItem(STORAGE_TOKEN_KEY);
+  }
 
   async function apiGet(params = {}) {
-    const url = new URL(API_URL);
-    url.searchParams.set('token', API_TOKEN);
+    const { url: baseUrl, token } = getApiConfig();
+    if (!baseUrl || !token) {
+      throw new Error('API設定が未設定です。設定JSONファイルをインポートしてください。');
+    }
+
+    const url = new URL(baseUrl);
+    url.searchParams.set('token', token);
     Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
 
     const res = await fetch(url.toString(), { method: 'GET' });
@@ -246,263 +344,302 @@
     return json;
   }
 
-  async function apiPost(payload = {}) {
-    const res = await fetch(API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ token: API_TOKEN, ...payload })
-    });
-    const json = await res.json();
-    if (!json.ok) throw new Error(json.error || 'API POST Error');
-    return json;
-  }
+  // --- JSON設定ファイルインポート ---
+  const configPanel = document.getElementById('configPanel');
+  const configDropZone = document.getElementById('configDropZone');
+  const cfgFileInput = document.getElementById('cfgFileInput');
+  const cfgClearBtn = document.getElementById('cfgClearBtn');
+  const cfgStatus = document.getElementById('cfgStatus');
 
-  let allFiles = [];
-  const checkedIds = new Set();
-  let onlyChecked = false;
-
-  const grid = document.getElementById('grid');
-  const statusMsg = document.getElementById('statusMsg');
-  const searchInput = document.getElementById('searchInput');
-  const categoryFilter = document.getElementById('categoryFilter');
-  const sortSelect = document.getElementById('sortSelect');
-  const onlyCheckedBtn = document.getElementById('onlyCheckedBtn');
-  const checkedCountEl = document.getElementById('checkedCount');
-  const bulkStatusSelect = document.getElementById('bulkStatusSelect');
-  const saveStatusBtn = document.getElementById('saveStatusBtn');
-  const saveTargetCountEl = document.getElementById('saveTargetCount');
-  const saveMsgEl = document.getElementById('saveMsg');
-
-  window.addEventListener('DOMContentLoaded', async () => {
-    try {
-      const data = await apiGet({ action: 'list' });
-      initData(data.files || []);
-    } catch (err) {
-      statusMsg.textContent = '読み込みエラー: ' + err.message;
-    }
-  });
-
-  function initData(files) {
-    allFiles = files || [];
-    if (allFiles.length === 0) {
-      statusMsg.textContent = '表示対象のファイルがありません。ファイル管理ページから表示設定を確認してください。';
+  function updateConfigStatusDisplay(extraMessage = '') {
+    const { url, token } = getApiConfig();
+    if (!url || !token) {
+      cfgStatus.textContent = extraMessage || '未設定です。設定JSONファイルを選択してください。';
       return;
     }
-    statusMsg.style.display = 'none';
-    categoryFilter.innerHTML = '<option value="ALL">すべてのカテゴリ</option>';
-    const categories = [...new Set(allFiles.map(f => f.category))];
-    categories.forEach(cat => {
-      const opt = document.createElement('option');
-      opt.value = cat;
-      opt.textContent = cat;
-      categoryFilter.appendChild(opt);
+    const shortUrl = url.length > 46 ? `${url.slice(0, 28)}...${url.slice(-14)}` : url;
+    const baseText = `設定済（URL: ${shortUrl} / トークン: ****）`;
+    cfgStatus.textContent = extraMessage ? `${baseText} - ${extraMessage}` : baseText;
+  }
+
+  function parseConfigJsonText(rawText) {
+    let parsed;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      throw new Error('JSONの形式が正しくありません。');
+    }
+
+    if (!parsed || typeof parsed !== 'object') {
+      throw new Error('設定JSONのルートはオブジェクトである必要があります。');
+    }
+
+    const url = String(parsed.apiUrl ?? parsed.url ?? '').trim();
+    const token = String(parsed.apiToken ?? parsed.token ?? '').trim();
+
+    if (!url || !token) {
+      throw new Error('JSON内に apiUrl（または url）と apiToken（または token）が必要です。');
+    }
+
+    try {
+      const u = new URL(url);
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') {
+        throw new Error('invalid protocol');
+      }
+    } catch {
+      throw new Error('API URL の形式が正しくありません。');
+    }
+
+    return { url, token };
+  }
+
+  async function importConfigFile(file) {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const { url, token } = parseConfigJsonText(text);
+      saveApiConfig(url, token);
+      updateConfigStatusDisplay('インポートして保存しました。読み込み中...');
+      configPanel.classList.remove('open');
+      await loadPublicFiles();
+      updateConfigStatusDisplay('読み込み完了');
+    } catch (err) {
+      updateConfigStatusDisplay(`インポート失敗: ${err.message}`);
+    } finally {
+      cfgFileInput.value = '';
+    }
+  }
+
+  function openConfigPanel(message = '') {
+    updateConfigStatusDisplay(message);
+    configPanel.classList.add('open');
+  }
+
+  document.getElementById('toggleConfigBtn').onclick = () => {
+    if (configPanel.classList.contains('open')) {
+      configPanel.classList.remove('open');
+    } else {
+      openConfigPanel();
+    }
+  };
+
+  cfgFileInput.addEventListener('change', async e => {
+    const file = e.target.files && e.target.files[0];
+    await importConfigFile(file);
+  });
+
+  configDropZone.addEventListener('dragover', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    configDropZone.classList.add('drag-over');
+  });
+
+  configDropZone.addEventListener('dragleave', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    configDropZone.classList.remove('drag-over');
+  });
+
+  configDropZone.addEventListener('drop', async e => {
+    e.preventDefault();
+    e.stopPropagation();
+    configDropZone.classList.remove('drag-over');
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    await importConfigFile(file);
+  });
+
+  cfgClearBtn.onclick = () => {
+    clearApiConfig();
+    cfgFileInput.value = '';
+    updateConfigStatusDisplay('保存情報を削除しました。');
+    publicFiles = [];
+    grid.innerHTML = '';
+    grid.style.display = 'none';
+    loading.style.display = 'block';
+    loading.textContent = 'API設定が未設定です。設定JSONファイルをインポートしてください。';
+    countText.textContent = '0件';
+  };
+
+  // --- 一覧描画・検索・プレビュー ---
+  let publicFiles = [];
+  let selectedCategory = '';
+
+  const categoryButtons = document.getElementById('categoryButtons');
+  const searchInput = document.getElementById('searchInput');
+  const countText = document.getElementById('countText');
+  const loading = document.getElementById('loading');
+  const grid = document.getElementById('grid');
+
+  const modalBackdrop = document.getElementById('modalBackdrop');
+  const modalTitle = document.getElementById('modalTitle');
+  const modalDriveLink = document.getElementById('modalDriveLink');
+  const modalBody = document.getElementById('modalBody');
+  const modalCloseBtn = document.getElementById('modalCloseBtn');
+
+  window.addEventListener('DOMContentLoaded', loadPublicFiles);
+  document.getElementById('reloadBtn').onclick = loadPublicFiles;
+  searchInput.oninput = renderGrid;
+
+  async function loadPublicFiles() {
+    const cfg = getApiConfig();
+    if (!cfg.url || !cfg.token) {
+      grid.style.display = 'none';
+      loading.style.display = 'block';
+      loading.textContent = 'API設定が未設定です。設定JSONファイルをインポートしてください。';
+      openConfigPanel('設定JSONファイルをインポートしてください。');
+      return;
+    }
+
+    loading.style.display = 'block';
+    loading.textContent = '一覧を読み込み中...';
+    grid.style.display = 'none';
+
+    try {
+      const res = await apiGet({ action: 'public_list' });
+      publicFiles = res.files || [];
+      buildCategoryButtons();
+      loading.style.display = 'none';
+      grid.style.display = 'grid';
+      renderGrid();
+    } catch (err) {
+      loading.style.display = 'block';
+      loading.textContent = '読み込みエラー: ' + err.message;
+    }
+  }
+
+  function buildCategoryButtons() {
+    const cats = Array.from(
+      new Set(publicFiles.map(f => String(f.category || '').trim()).filter(Boolean))
+    );
+    if (selectedCategory && !cats.includes(selectedCategory)) {
+      selectedCategory = '';
+    }
+
+    categoryButtons.innerHTML = '';
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.textContent = 'すべて';
+    allBtn.dataset.cat = '';
+    if (!selectedCategory) allBtn.classList.add('active');
+    categoryButtons.appendChild(allBtn);
+
+    cats.forEach(cat => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = cat;
+      btn.dataset.cat = cat;
+      if (selectedCategory === cat) btn.classList.add('active');
+      categoryButtons.appendChild(btn);
     });
-    renderGrid();
+
+    categoryButtons.querySelectorAll('button').forEach(btn => {
+      btn.onclick = () => {
+        selectedCategory = btn.dataset.cat || '';
+        categoryButtons.querySelectorAll('button').forEach(b => {
+          b.classList.toggle('active', (b.dataset.cat || '') === selectedCategory);
+        });
+        renderGrid();
+      };
+    });
   }
 
-  function syncSelectionUI() {
-    checkedCountEl.textContent = checkedIds.size;
-    saveTargetCountEl.textContent = checkedIds.size;
-    saveStatusBtn.disabled = checkedIds.size === 0;
-  }
+  function renderGrid() {
+    const kw = searchInput.value.trim().toLowerCase();
+    grid.innerHTML = '';
 
-  function getFilteredFiles() {
-    const keyword = searchInput.value.trim().toLowerCase();
-    const category = categoryFilter.value;
-    const sortBy = sortSelect.value;
-
-    let list = allFiles.filter(f => {
-      if (onlyChecked && !checkedIds.has(f.id)) return false;
-      if (category !== 'ALL' && f.category !== category) return false;
-      if (keyword) {
-        const target = `${f.manageId} ${f.name} ${f.category} ${f.status} ${f.memo}`.toLowerCase();
-        if (!target.includes(keyword)) return false;
+    const filtered = publicFiles.filter(item => {
+      if (selectedCategory && String(item.category || '').trim() !== selectedCategory) {
+        return false;
+      }
+      if (kw) {
+        const hay = `${item.manageId || ''} ${item.name || ''} ${item.category || ''} ${item.memo || ''}`.toLowerCase();
+        if (!hay.includes(kw)) return false;
       }
       return true;
     });
 
-    list.sort((a, b) => {
-      switch (sortBy) {
-        case 'order_asc': return a.order - b.order;
-        case 'name_asc': return a.name.localeCompare(b.name, 'ja');
-        case 'name_desc': return b.name.localeCompare(a.name, 'ja');
-        case 'updated_desc': return b.updated.localeCompare(a.updated);
-        case 'updated_asc': return a.updated.localeCompare(b.updated);
-        default: return 0;
-      }
-    });
-    return list;
-  }
+    countText.textContent = `${filtered.length}件`;
 
-  function renderGrid() {
-    const list = getFilteredFiles();
-    grid.innerHTML = '';
-    syncSelectionUI();
-
-    if (list.length === 0) {
-      statusMsg.style.display = 'block';
-      statusMsg.textContent = '条件に一致するファイルがありません。';
+    if (filtered.length === 0) {
+      grid.innerHTML = '<div class="loader" style="grid-column: 1 / -1;">表示対象のファイルがありません。</div>';
       return;
     }
-    statusMsg.style.display = 'none';
 
-    list.forEach(file => {
-      const isPdf = file.mimeType === 'application/pdf';
-      const isChecked = checkedIds.has(file.id);
+    filtered.forEach(item => {
       const card = document.createElement('div');
-      card.className = `card ${isChecked ? 'checked' : ''}`;
+      card.className = 'card';
       card.innerHTML = `
-        <div class="check-wrap"><input type="checkbox" ${isChecked ? 'checked' : ''}></div>
-        <div class="a4-box">
-          <img src="${file.thumbUrl}" alt="${file.name}" loading="lazy">
-          <span class="type-badge ${isPdf ? 'pdf' : ''}">${isPdf ? 'PDF' : 'IMG'}</span>
+        <div class="thumb-wrap">
+          ${item.thumbUrl ? `<img src="${escapeAttr(item.thumbUrl)}" alt="${escapeAttr(item.name)}" loading="lazy">` : '<span>No Preview</span>'}
         </div>
-        <div class="card-info">
-          <div class="card-title" title="${file.name}">${file.name}</div>
-          <div class="card-sub">
-            <span>${file.manageId} · ${file.category}</span>
-            <span>${file.updated.split(' ')[0]}</span>
+        <div class="card-body">
+          <div class="card-title">${escapeHtml(item.name || '(名称なし)')}</div>
+          <div class="card-meta">
+            <span class="badge">${escapeHtml(item.category || '未分類')}</span>
+            <span>${escapeHtml(item.updated || '')}</span>
           </div>
-          ${file.status ? `<div class="status-pill">${file.status}</div>` : ''}
+          ${item.memo ? `<div class="card-memo">${escapeHtml(item.memo)}</div>` : ''}
         </div>
       `;
-
-      const checkbox = card.querySelector('input[type="checkbox"]');
-      checkbox.onchange = (e) => {
-        if (e.target.checked) { checkedIds.add(file.id); card.classList.add('checked'); }
-        else { checkedIds.delete(file.id); card.classList.remove('checked'); }
-        syncSelectionUI();
-        if (onlyChecked) renderGrid();
-      };
-
-      card.querySelector('.a4-box').onclick = () => openDetailModal(file);
-      card.querySelector('.card-info').onclick = () => openDetailModal(file);
+      card.onclick = () => openPreviewModal(item);
       grid.appendChild(card);
     });
   }
 
-  const detailModal = document.getElementById('detailModal');
-  const pagesGrid = document.getElementById('pagesGrid');
-  const modalLoader = document.getElementById('modalLoader');
-  const modalTitle = document.getElementById('modalTitle');
-  const modalPageCount = document.getElementById('modalPageCount');
+  function openPreviewModal(item) {
+    modalTitle.textContent = item.name || 'プレビュー';
+    modalDriveLink.href = item.fileId
+      ? `https://drive.google.com/file/d/${encodeURIComponent(item.fileId)}/view`
+      : '#';
 
-  async function openDetailModal(file) {
-    modalTitle.textContent = `${file.name} (${file.manageId})`;
-    modalPageCount.textContent = '';
-    pagesGrid.innerHTML = '';
-    modalLoader.style.display = 'block';
-    detailModal.classList.add('open');
+    modalBody.innerHTML = '';
+    const mime = String(item.mimeType || '').toLowerCase();
 
-    try {
-      const res = await apiGet({ action: 'file', id: file.id });
-      const data = res.file;
-      modalLoader.style.display = 'none';
-      if (data.mimeType === 'application/pdf') {
-        await renderAllPdfPages(data.base64);
-      } else {
-        modalPageCount.textContent = '1ページ（画像）';
-        addPageCard(`data:${data.mimeType};base64,${data.base64}`, '1 / 1 ページ');
-      }
-    } catch (err) {
-      modalLoader.textContent = '取得エラー: ' + err.message;
+    if (mime === 'application/pdf' && item.fileId) {
+      const iframe = document.createElement('iframe');
+      iframe.src = `https://drive.google.com/file/d/${encodeURIComponent(item.fileId)}/preview`;
+      modalBody.appendChild(iframe);
+    } else if (item.thumbUrl) {
+      const img = document.createElement('img');
+      img.src = item.thumbUrl;
+      img.alt = item.name || '';
+      modalBody.appendChild(img);
     }
+
+    if (item.memo) {
+      const memoBox = document.createElement('div');
+      memoBox.className = 'modal-memo';
+      memoBox.textContent = item.memo;
+      modalBody.appendChild(memoBox);
+    }
+
+    modalBackdrop.classList.add('open');
   }
 
-  async function renderAllPdfPages(base64) {
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    const pdfDoc = await pdfjsLib.getDocument({ data: bytes }).promise;
-    const total = pdfDoc.numPages;
-    modalPageCount.textContent = `全 ${total} ページ`;
-
-    for (let p = 1; p <= total; p++) {
-      const page = await pdfDoc.getPage(p);
-      const viewport = page.getViewport({ scale: 1.5 });
-      const canvas = document.createElement('canvas');
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
-      await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-      addPageCard(canvas.toDataURL('image/jpeg', 0.9), `${p} / ${total} ページ`);
-    }
+  function closePreviewModal() {
+    modalBackdrop.classList.remove('open');
+    modalBody.innerHTML = '';
   }
 
-  function addPageCard(imgSrc, labelText) {
-    const div = document.createElement('div');
-    div.className = 'page-card';
-    div.innerHTML = `<img src="${imgSrc}" alt="${labelText}"><div class="page-label">${labelText}（クリックで拡大）</div>`;
-    div.onclick = () => {
-      document.getElementById('zoomImg').src = imgSrc;
-      document.getElementById('zoomModal').classList.add('open');
-    };
-    pagesGrid.appendChild(div);
-  }
-
-  saveStatusBtn.onclick = async () => {
-    if (checkedIds.size === 0) return;
-    const selectedStatus = bulkStatusSelect.value;
-    const targetItems = allFiles.filter(f => checkedIds.has(f.id)).map(f => ({
-      manageId: f.manageId, fileId: f.id, status: selectedStatus, selected: true
-    }));
-
-    saveStatusBtn.disabled = true;
-    saveMsgEl.textContent = '送信中...';
-
-    try {
-      const res = await apiPost({
-        action: 'update_status',
-        payload: { items: targetItems, clearUnselected: false }
-      });
-      saveMsgEl.textContent = res.result.message;
-      allFiles.forEach(f => { if (checkedIds.has(f.id)) f.status = selectedStatus; });
-      renderGrid();
-    } catch (err) {
-      saveMsgEl.textContent = 'エラー: ' + err.message;
-      syncSelectionUI();
-    }
-  };
-
-  searchInput.oninput = renderGrid;
-  categoryFilter.onchange = renderGrid;
-  sortSelect.onchange = renderGrid;
-
-  onlyCheckedBtn.onclick = () => {
-    onlyChecked = !onlyChecked;
-    onlyCheckedBtn.classList.toggle('active', onlyChecked);
-    renderGrid();
-  };
-
-  document.getElementById('selectAllBtn').onclick = () => {
-    getFilteredFiles().forEach(f => checkedIds.add(f.id));
-    renderGrid();
-  };
-
-  document.getElementById('clearCheckBtn').onclick = () => {
-    checkedIds.clear();
-    onlyChecked = false;
-    onlyCheckedBtn.classList.remove('active');
-    renderGrid();
-  };
-
-  document.querySelectorAll('[data-size]').forEach(btn => {
-    btn.onclick = () => {
-      document.querySelectorAll('[data-size]').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      grid.className = `grid ${btn.dataset.size === 'medium' ? '' : btn.dataset.size}`;
-    };
+  modalCloseBtn.onclick = closePreviewModal;
+  modalBackdrop.addEventListener('click', e => {
+    if (e.target === modalBackdrop) closePreviewModal();
+  });
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closePreviewModal();
   });
 
-  document.getElementById('closeDetailBtn').onclick = () => detailModal.classList.remove('open');
-  document.getElementById('zoomModal').onclick = () => document.getElementById('zoomModal').classList.remove('open');
+  function escapeAttr(str) {
+    return String(str || '').replace(/"/g, '&quot;');
+  }
 
-  document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') {
-      const zoomModal = document.getElementById('zoomModal');
-      if (zoomModal.classList.contains('open')) zoomModal.classList.remove('open');
-      else if (detailModal.classList.contains('open')) detailModal.classList.remove('open');
-    }
-  });
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
 </script>
 </body>
 </html>
