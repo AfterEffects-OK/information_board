@@ -176,7 +176,7 @@
 
 <div class="top-nav">
   <strong>A4 ドキュメント＆画像 一覧</strong>
-  <a class="nav-link" href="<?= webAppUrl ?>?page=admin">⚙ ファイル管理ページへ</a>
+  <a class="nav-link" href="./admin.html">⚙ ファイル管理ページへ</a>
 </div>
 
 <div class="toolbar">
@@ -230,7 +230,32 @@
 <div id="zoomModal"><img id="zoomImg" src="" alt="拡大プレビュー"></div>
 
 <script>
+  const API_URL = 'https://script.google.com/macros/s/AKfycbwIXCHtT8UlVHc-LjxlvuDpF0UU2VUcCbGdHaqzjL76eRXIVx_QgAb4SsWSiPi-g9an/exec';
+  const API_TOKEN = '任意の秘密文字列に変更してください';
+
   pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+  async function apiGet(params = {}) {
+    const url = new URL(API_URL);
+    url.searchParams.set('token', API_TOKEN);
+    Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
+
+    const res = await fetch(url.toString(), { method: 'GET' });
+    const json = await res.json();
+    if (!json.ok) throw new Error(json.error || 'API GET Error');
+    return json;
+  }
+
+  async function apiPost(payload = {}) {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ token: API_TOKEN, ...payload })
+    });
+    const json = await res.json();
+    if (!json.ok) throw new Error(json.error || 'API POST Error');
+    return json;
+  }
 
   let allFiles = [];
   const checkedIds = new Set();
@@ -248,12 +273,14 @@
   const saveTargetCountEl = document.getElementById('saveTargetCount');
   const saveMsgEl = document.getElementById('saveMsg');
 
-  window.onload = () => {
-    google.script.run
-      .withSuccessHandler(initData)
-      .withFailureHandler(err => { statusMsg.textContent = '読み込みエラー: ' + err.message; })
-      .getVisibleFiles();
-  };
+  window.addEventListener('DOMContentLoaded', async () => {
+    try {
+      const data = await apiGet({ action: 'list' });
+      initData(data.files || []);
+    } catch (err) {
+      statusMsg.textContent = '読み込みエラー: ' + err.message;
+    }
+  });
 
   function initData(files) {
     allFiles = files || [];
@@ -262,6 +289,7 @@
       return;
     }
     statusMsg.style.display = 'none';
+    categoryFilter.innerHTML = '<option value="ALL">すべてのカテゴリ</option>';
     const categories = [...new Set(allFiles.map(f => f.category))];
     categories.forEach(cat => {
       const opt = document.createElement('option');
@@ -359,25 +387,26 @@
   const modalTitle = document.getElementById('modalTitle');
   const modalPageCount = document.getElementById('modalPageCount');
 
-  function openDetailModal(file) {
+  async function openDetailModal(file) {
     modalTitle.textContent = `${file.name} (${file.manageId})`;
     modalPageCount.textContent = '';
     pagesGrid.innerHTML = '';
     modalLoader.style.display = 'block';
     detailModal.classList.add('open');
 
-    google.script.run
-      .withSuccessHandler(async (data) => {
-        modalLoader.style.display = 'none';
-        if (data.mimeType === 'application/pdf') {
-          await renderAllPdfPages(data.base64);
-        } else {
-          modalPageCount.textContent = '1ページ（画像）';
-          addPageCard(`data:${data.mimeType};base64,${data.base64}`, '1 / 1 ページ');
-        }
-      })
-      .withFailureHandler(err => { modalLoader.textContent = '取得エラー: ' + err.message; })
-      .getFileBase64(file.id);
+    try {
+      const res = await apiGet({ action: 'file', id: file.id });
+      const data = res.file;
+      modalLoader.style.display = 'none';
+      if (data.mimeType === 'application/pdf') {
+        await renderAllPdfPages(data.base64);
+      } else {
+        modalPageCount.textContent = '1ページ（画像）';
+        addPageCard(`data:${data.mimeType};base64,${data.base64}`, '1 / 1 ページ');
+      }
+    } catch (err) {
+      modalLoader.textContent = '取得エラー: ' + err.message;
+    }
   }
 
   async function renderAllPdfPages(base64) {
@@ -410,7 +439,7 @@
     pagesGrid.appendChild(div);
   }
 
-  saveStatusBtn.onclick = () => {
+  saveStatusBtn.onclick = async () => {
     if (checkedIds.size === 0) return;
     const selectedStatus = bulkStatusSelect.value;
     const targetItems = allFiles.filter(f => checkedIds.has(f.id)).map(f => ({
@@ -420,14 +449,18 @@
     saveStatusBtn.disabled = true;
     saveMsgEl.textContent = '送信中...';
 
-    google.script.run
-      .withSuccessHandler(res => {
-        saveMsgEl.textContent = res.message;
-        allFiles.forEach(f => { if (checkedIds.has(f.id)) f.status = selectedStatus; });
-        renderGrid();
-      })
-      .withFailureHandler(err => { saveMsgEl.textContent = 'エラー: ' + err.message; syncSelectionUI(); })
-      .updateSelectionStatus({ items: targetItems, clearUnselected: false });
+    try {
+      const res = await apiPost({
+        action: 'update_status',
+        payload: { items: targetItems, clearUnselected: false }
+      });
+      saveMsgEl.textContent = res.result.message;
+      allFiles.forEach(f => { if (checkedIds.has(f.id)) f.status = selectedStatus; });
+      renderGrid();
+    } catch (err) {
+      saveMsgEl.textContent = 'エラー: ' + err.message;
+      syncSelectionUI();
+    }
   };
 
   searchInput.oninput = renderGrid;
