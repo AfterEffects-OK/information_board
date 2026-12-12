@@ -67,13 +67,13 @@
     flex-wrap: wrap;
     gap: 10px;
     align-items: center;
+    padding: 4px;
+    border-radius: 6px;
+    border: 1.5px dashed transparent;
   }
-  .config-row label {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--muted);
+  .config-row.drag-over {
+    border-color: var(--accent);
+    background: rgba(59, 130, 246, 0.12);
   }
 
   .toolbar-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -85,7 +85,7 @@
     color: var(--muted);
     cursor: pointer;
   }
-  input[type="text"], input[type="number"], input[type="url"], input[type="password"] {
+  input[type="text"], input[type="number"] {
     background: var(--bg);
     color: var(--text);
     border: 1px solid var(--border);
@@ -96,7 +96,7 @@
   input[type="file"] {
     font-size: 12px;
     color: var(--muted);
-    max-width: 260px;
+    max-width: 240px;
   }
   input:focus { outline: none; border-color: var(--accent); }
 
@@ -113,6 +113,26 @@
   button:hover:not(:disabled) { background: #333; }
   button.active, button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .drop-zone {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--bg);
+    border: 1.5px dashed var(--border);
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+  .drop-zone:hover,
+  .drop-zone.drag-over {
+    border-color: var(--accent);
+    background: rgba(59, 130, 246, 0.12);
+    color: var(--text);
+  }
 
   .progress-wrap {
     display: none;
@@ -186,23 +206,16 @@
 <div class="top-nav">
   <strong>ファイル管理ページ（表示設定・同期・アップロード・メタ情報）</strong>
   <div class="nav-actions">
-    <button type="button" id="toggleConfigBtn">⚙ API設定</button>
+    <button type="button" id="toggleConfigBtn">⚙ API設定ファイル</button>
     <a class="nav-link" href="./index.html">👁 一覧表示ページへ</a>
   </div>
 </div>
 
 <div id="configPanel" class="config-panel">
-  <div class="config-row">
-    <label>
-      GAS WebアプリURL:
-      <input type="url" id="cfgUrlInput" placeholder="https://script.google.com/macros/s/.../exec" style="width: 320px;">
-    </label>
-    <label>
-      API TOKEN:
-      <input type="password" id="cfgTokenInput" placeholder="秘密トークンを入力" style="width: 220px;">
-    </label>
-    <button type="button" id="cfgSaveBtn" class="primary">保存して再読込</button>
-    <button type="button" id="cfgClearBtn">削除</button>
+  <div class="config-row" id="configDropZone">
+    <span style="font-size: 12px; color: var(--muted);">設定JSONファイルをインポート（選択またはドロップ）:</span>
+    <input type="file" id="cfgFileInput" accept=".json,application/json">
+    <button type="button" id="cfgClearBtn">保存情報を削除</button>
     <span id="cfgStatus" style="font-size: 12px; color: var(--muted);"></span>
   </div>
 </div>
@@ -223,7 +236,11 @@
 <div class="toolbar" style="justify-content: flex-start;">
   <div class="toolbar-group" style="width: 100%;">
     <strong>📤 ドライブへアップロード:</strong>
-    <input type="file" id="uploadFileInput" multiple accept=".pdf,image/jpeg,image/png,image/webp,image/gif">
+    <div id="dropZone" class="drop-zone" title="ここにPDFまたは画像をドラッグ＆ドロップ（クリックでも選択可）">
+      <span>📥 PDF・画像をドロップ</span>
+      <input type="file" id="uploadFileInput" multiple accept=".pdf,image/jpeg,image/png,image/webp,image/gif">
+      <span id="selectedFileCount" style="color: var(--text); font-weight: 600;">0件選択中</span>
+    </div>
     <input type="text" id="uploadCategoryInput" placeholder="初期カテゴリ（例: 資料）" value="未分類" style="width: 150px;">
     <input type="number" id="uploadOrderInput" placeholder="表示順" value="999" style="width: 78px;">
     <label class="opt-label">
@@ -310,7 +327,7 @@
   async function apiGet(params = {}) {
     const { url: baseUrl, token } = getApiConfig();
     if (!baseUrl || !token) {
-      throw new Error('API URL と API TOKEN が未設定です。「⚙ API設定」から入力・保存してください。');
+      throw new Error('API設定が未設定です。設定JSONファイルをインポートしてください。');
     }
 
     const url = new URL(baseUrl);
@@ -326,7 +343,7 @@
   async function apiPost(payload = {}) {
     const { url: baseUrl, token } = getApiConfig();
     if (!baseUrl || !token) {
-      throw new Error('API URL と API TOKEN が未設定です。「⚙ API設定」から入力・保存してください。');
+      throw new Error('API設定が未設定です。設定JSONファイルをインポートしてください。');
     }
 
     const res = await fetch(baseUrl, {
@@ -411,7 +428,7 @@
     }
   };
 
-  // --- 管理テーブル・API設定 ---
+  // --- 管理テーブル・JSON設定インポート ---
   let rowsData = [];
   const tbody = document.getElementById('tbody');
   const loading = document.getElementById('loading');
@@ -420,15 +437,72 @@
   const msgArea = document.getElementById('msgArea');
 
   const configPanel = document.getElementById('configPanel');
-  const cfgUrlInput = document.getElementById('cfgUrlInput');
-  const cfgTokenInput = document.getElementById('cfgTokenInput');
+  const configDropZone = document.getElementById('configDropZone');
+  const cfgFileInput = document.getElementById('cfgFileInput');
+  const cfgClearBtn = document.getElementById('cfgClearBtn');
   const cfgStatus = document.getElementById('cfgStatus');
 
+  function updateConfigStatusDisplay(extraMessage = '') {
+    const { url, token } = getApiConfig();
+    if (!url || !token) {
+      cfgStatus.textContent = extraMessage || '未設定です。設定JSONファイルを選択してください。';
+      return;
+    }
+    const shortUrl = url.length > 46 ? `${url.slice(0, 28)}...${url.slice(-14)}` : url;
+    const baseText = `設定済（URL: ${shortUrl} / トークン: ****）`;
+    cfgStatus.textContent = extraMessage ? `${baseText} - ${extraMessage}` : baseText;
+  }
+
+  function parseConfigJsonText(rawText) {
+    let parsed;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      throw new Error('JSONの形式が正しくありません。');
+    }
+
+    if (!parsed || typeof parsed !== 'object') {
+      throw new Error('設定JSONのルートはオブジェクトである必要があります。');
+    }
+
+    const url = String(parsed.apiUrl ?? parsed.url ?? '').trim();
+    const token = String(parsed.apiToken ?? parsed.token ?? '').trim();
+
+    if (!url || !token) {
+      throw new Error('JSON内に apiUrl（または url）と apiToken（または token）が必要です。');
+    }
+
+    try {
+      const u = new URL(url);
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') {
+        throw new Error('invalid protocol');
+      }
+    } catch {
+      throw new Error('API URL の形式が正しくありません。');
+    }
+
+    return { url, token };
+  }
+
+  async function importConfigFile(file) {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const { url, token } = parseConfigJsonText(text);
+      saveApiConfig(url, token);
+      updateConfigStatusDisplay('インポートして保存しました。読み込み中...');
+      configPanel.classList.remove('open');
+      await loadAdminData();
+      updateConfigStatusDisplay('読み込み完了');
+    } catch (err) {
+      updateConfigStatusDisplay(`インポート失敗: ${err.message}`);
+    } finally {
+      cfgFileInput.value = '';
+    }
+  }
+
   function openConfigPanel(message = '') {
-    const cfg = getApiConfig();
-    cfgUrlInput.value = cfg.url;
-    cfgTokenInput.value = cfg.token;
-    cfgStatus.textContent = message;
+    updateConfigStatusDisplay(message);
     configPanel.classList.add('open');
   }
 
@@ -440,23 +514,40 @@
     }
   };
 
-  document.getElementById('cfgSaveBtn').onclick = async () => {
-    saveApiConfig(cfgUrlInput.value, cfgTokenInput.value);
-    cfgStatus.textContent = '保存しました。読み込み中...';
-    configPanel.classList.remove('open');
-    await loadAdminData();
-  };
+  cfgFileInput.addEventListener('change', async e => {
+    const file = e.target.files && e.target.files[0];
+    await importConfigFile(file);
+  });
 
-  document.getElementById('cfgClearBtn').onclick = () => {
+  configDropZone.addEventListener('dragover', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    configDropZone.classList.add('drag-over');
+  });
+
+  configDropZone.addEventListener('dragleave', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    configDropZone.classList.remove('drag-over');
+  });
+
+  configDropZone.addEventListener('drop', async e => {
+    e.preventDefault();
+    e.stopPropagation();
+    configDropZone.classList.remove('drag-over');
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    await importConfigFile(file);
+  });
+
+  cfgClearBtn.onclick = () => {
     clearApiConfig();
-    cfgUrlInput.value = '';
-    cfgTokenInput.value = '';
-    cfgStatus.textContent = '保存情報を削除しました。';
+    cfgFileInput.value = '';
+    updateConfigStatusDisplay('保存情報を削除しました。');
     rowsData = [];
     tbody.innerHTML = '';
     tableWrap.style.display = 'none';
     loading.style.display = 'block';
-    loading.textContent = 'API設定が未設定です。URLとトークンを入力して保存してください。';
+    loading.textContent = 'API設定が未設定です。設定JSONファイルをインポートしてください。';
   };
 
   window.addEventListener('DOMContentLoaded', loadAdminData);
@@ -466,8 +557,8 @@
     if (!cfg.url || !cfg.token) {
       tableWrap.style.display = 'none';
       loading.style.display = 'block';
-      loading.textContent = 'API URL と API TOKEN を入力して保存してください。';
-      openConfigPanel('URLとトークンを入力してください。');
+      loading.textContent = 'API設定が未設定です。設定JSONファイルをインポートしてください。';
+      openConfigPanel('設定JSONファイルをインポートしてください。');
       return;
     }
 
@@ -581,7 +672,9 @@
     }
   };
 
-  // --- アップロード・進捗・キャンセル・再試行・結果ログ ---
+  // --- ドロップ選択・アップロード・進捗・キャンセル・再試行・結果ログ ---
+  const dropZone = document.getElementById('dropZone');
+  const selectedFileCount = document.getElementById('selectedFileCount');
   const uploadFileInput = document.getElementById('uploadFileInput');
   const uploadCategoryInput = document.getElementById('uploadCategoryInput');
   const uploadOrderInput = document.getElementById('uploadOrderInput');
@@ -604,6 +697,15 @@
   const clearUploadResultBtn = document.getElementById('clearUploadResultBtn');
   const uploadResultList = document.getElementById('uploadResultList');
 
+  const ALLOWED_UPLOAD_MIMES = new Set([
+    'application/pdf',
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+    'image/gif'
+  ]);
+  const ALLOWED_UPLOAD_EXTS = ['.pdf', '.jpg', '.jpeg', '.png', '.webp', '.gif'];
+
   let failedQueue = [];
   let isUploading = false;
   let cancelRequested = false;
@@ -616,6 +718,71 @@
     isFinished: false,
     isCancelled: false
   };
+
+  function isSupportedUploadFile(file) {
+    if (!file) return false;
+    if (file.type && ALLOWED_UPLOAD_MIMES.has(file.type.toLowerCase())) {
+      return true;
+    }
+    const lowerName = String(file.name || '').toLowerCase();
+    return ALLOWED_UPLOAD_EXTS.some(ext => lowerName.endsWith(ext));
+  }
+
+  function updateSelectedFileCount() {
+    const count = (uploadFileInput.files && uploadFileInput.files.length) || 0;
+    selectedFileCount.textContent = count > 0 ? `${count}件選択中` : '0件選択中';
+  }
+
+  function applyFilesToInput(fileList) {
+    const incoming = Array.from(fileList || []);
+    const validFiles = incoming.filter(isSupportedUploadFile);
+    const skippedCount = incoming.length - validFiles.length;
+
+    const dt = new DataTransfer();
+    validFiles.forEach(file => dt.items.add(file));
+    uploadFileInput.files = dt.files;
+    updateSelectedFileCount();
+
+    if (skippedCount > 0) {
+      uploadProgressWrap.style.display = 'block';
+      uploadProgress.textContent =
+        `${validFiles.length}件を選択しました（非対応形式 ${skippedCount}件 は除外）。`;
+    } else if (validFiles.length > 0) {
+      uploadProgressWrap.style.display = 'block';
+      uploadProgress.textContent = `${validFiles.length}件のファイルをドロップしました。「アップロード開始」を押してください。`;
+    }
+  }
+
+  uploadFileInput.addEventListener('change', updateSelectedFileCount);
+
+  ['dragenter', 'dragover'].forEach(eventName => {
+    dropZone.addEventListener(eventName, e => {
+      e.preventDefault();
+      e.stopPropagation();
+      dropZone.classList.add('drag-over');
+    });
+  });
+
+  ['dragleave', 'drop'].forEach(eventName => {
+    dropZone.addEventListener(eventName, e => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (eventName === 'dragleave' && dropZone.contains(e.relatedTarget)) {
+        return;
+      }
+      dropZone.classList.remove('drag-over');
+    });
+  });
+
+  dropZone.addEventListener('drop', e => {
+    const droppedFiles = e.dataTransfer && e.dataTransfer.files;
+    if (droppedFiles && droppedFiles.length > 0) {
+      applyFilesToInput(droppedFiles);
+    }
+  });
+
+  window.addEventListener('dragover', e => e.preventDefault());
+  window.addEventListener('drop', e => e.preventDefault());
 
   uploadOverwriteCheck.onchange = () => {
     uploadResetMetaCheck.disabled = !uploadOverwriteCheck.checked;
@@ -964,6 +1131,7 @@
     const queue = files.map(file => ({ file, options }));
     await runUploadQueue(queue);
     uploadFileInput.value = '';
+    updateSelectedFileCount();
   };
 
   retryFailedBtn.onclick = async () => {
