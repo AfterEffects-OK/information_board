@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ファイル管理 - A4 ギャラリー</title>
+<style>
+  :root {
+    --bg: #121212;
+    --surface: #1e1e1e;
+    --surface-2: #282828;
+    --border: #333;
+    --text: #f3f4f6;
+    --muted: #9ca3af;
+    --accent: #3b82f6;
+    --ok: #10b981;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, sans-serif;
+    padding: 16px;
+  }
+  .top-nav {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+  .nav-link {
+    display: inline-block;
+    background: var(--surface-2);
+    color: var(--text);
+    text-decoration: none;
+    border: 1px solid var(--border);
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .nav-link:hover { border-color: var(--accent); }
+  .toolbar {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 16px;
+    margin-bottom: 16px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .toolbar-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  input[type="text"], input[type="number"] {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 6px 8px;
+    border-radius: 5px;
+    font-size: 13px;
+  }
+  button {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 7px 12px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:hover { background: #333; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.success { background: var(--ok); border-color: var(--ok); color: #052e16; }
+
+  .table-wrap {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow-x: auto;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+  th { background: var(--surface-2); color: var(--muted); font-size: 12px; position: sticky; top: 0; }
+  tr:hover { background: rgba(255,255,255,0.02); }
+  .thumb { width: 42px; height: 58px; object-fit: contain; background: #fff; border-radius: 3px; display: block; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .loader { text-align: center; padding: 36px; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<div class="top-nav">
+  <strong>ファイル管理ページ（表示設定・同期・メタ情報）</strong>
+  <a class="nav-link" href="<?= webAppUrl ?>?page=viewer">👁 一覧表示ページへ</a>
+</div>
+
+<div class="toolbar">
+  <div class="toolbar-group">
+    <input type="text" id="filterInput" placeholder="管理ID・ファイル名・カテゴリで絞り込み..." style="width: 240px;">
+    <button id="syncBtn">🔄 ドライブ同期</button>
+    <button id="idFillBtn">🆔 未採番ID付与</button>
+  </div>
+  <div class="toolbar-group">
+    <span id="msgArea" style="font-size: 12px; color: var(--muted);"></span>
+    <button id="saveBtn" class="primary">💾 変更を保存</button>
+  </div>
+</div>
+
+<div id="loading" class="loader">管理データを読み込み中...</div>
+<div class="table-wrap" id="tableWrap" style="display:none;">
+  <table>
+    <thead>
+      <tr>
+        <th style="width:60px;">表示</th>
+        <th style="width:56px;">表紙</th>
+        <th style="width:120px;">管理ID</th>
+        <th style="width:85px;">表示順</th>
+        <th>ファイル名</th>
+        <th style="width:150px;">カテゴリ/タグ</th>
+        <th style="width:190px;">メモ</th>
+        <th style="width:130px;">更新日時</th>
+      </tr>
+    </thead>
+    <tbody id="tbody"></tbody>
+  </table>
+</div>
+
+<script>
+  let rowsData = [];
+  const tbody = document.getElementById('tbody');
+  const loading = document.getElementById('loading');
+  const tableWrap = document.getElementById('tableWrap');
+  const filterInput = document.getElementById('filterInput');
+  const msgArea = document.getElementById('msgArea');
+
+  window.onload = loadAdminData;
+
+  function loadAdminData() {
+    loading.style.display = 'block';
+    loading.textContent = '管理データを読み込み中...';
+    tableWrap.style.display = 'none';
+
+    google.script.run
+      .withSuccessHandler(data => {
+        rowsData = data || [];
+        loading.style.display = 'none';
+        tableWrap.style.display = 'block';
+        renderTable();
+      })
+      .withFailureHandler(err => {
+        loading.textContent = '読み込みエラー: ' + err.message;
+      })
+      .getAllFilesForAdmin();
+  }
+
+  function renderTable() {
+    const kw = filterInput.value.trim().toLowerCase();
+    tbody.innerHTML = '';
+
+    rowsData.forEach((row, idx) => {
+      if (kw) {
+        const hay = `${row.manageId} ${row.name} ${row.category} ${row.memo}`.toLowerCase();
+        if (!hay.includes(kw)) return;
+      }
+
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><input type="checkbox" ${row.visible ? 'checked' : ''} data-idx="${idx}" data-field="visible" style="width:18px;height:18px;cursor:pointer;"></td>
+        <td>${row.thumbUrl ? `<img class="thumb" src="${row.thumbUrl}" loading="lazy">` : '-'}</td>
+        <td class="mono">${row.manageId}</td>
+        <td><input type="number" value="${row.order}" data-idx="${idx}" data-field="order" style="width:70px;"></td>
+        <td title="${row.name}">${row.name}</td>
+        <td><input type="text" value="${escapeAttr(row.category)}" data-idx="${idx}" data-field="category" style="width:135px;"></td>
+        <td><input type="text" value="${escapeAttr(row.memo)}" data-idx="${idx}" data-field="memo" style="width:175px;"></td>
+        <td style="font-size:12px;color:var(--muted);">${row.updated}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+
+    tbody.querySelectorAll('input').forEach(el => {
+      const handler = () => {
+        const i = Number(el.dataset.idx);
+        const field = el.dataset.field;
+        if (field === 'visible') rowsData[i].visible = el.checked;
+        else if (field === 'order') rowsData[i].order = Number(el.value) || 999;
+        else rowsData[i][field] = el.value;
+      };
+      el.addEventListener('change', handler);
+      if (el.type === 'text' || el.type === 'number') el.addEventListener('input', handler);
+    });
+  }
+
+  function escapeAttr(str) {
+    return String(str || '').replace(/"/g, '&quot;');
+  }
+
+  filterInput.oninput = renderTable;
+
+  document.getElementById('saveBtn').onclick = () => {
+    msgArea.textContent = '保存中...';
+    google.script.run
+      .withSuccessHandler(res => {
+        msgArea.textContent = `${res.updatedCount}件の変更を保存しました。`;
+      })
+      .withFailureHandler(err => {
+        msgArea.textContent = '保存エラー: ' + err.message;
+      })
+      .saveAdminChanges(rowsData);
+  };
+
+  document.getElementById('syncBtn').onclick = () => {
+    msgArea.textContent = 'ドライブと同期中...';
+    google.script.run
+      .withSuccessHandler(res => {
+        msgArea.textContent = `同期完了（新規${res.addedCount}件 / 更新${res.updatedCount}件）`;
+        loadAdminData();
+      })
+      .withFailureHandler(err => {
+        msgArea.textContent = '同期エラー: ' + err.message;
+      })
+      .syncDriveFolder();
+  };
+
+  document.getElementById('idFillBtn').onclick = () => {
+    msgArea.textContent = '管理IDを付与中...';
+    google.script.run
+      .withSuccessHandler(res => {
+        msgArea.textContent = `${res.updatedCount}件に管理IDを付与しました。`;
+        loadAdminData();
+      })
+      .withFailureHandler(err => {
+        msgArea.textContent = 'エラー: ' + err.message;
+      })
+      .backfillManageIds();
+  };
+</script>
+</body>
+</html>
