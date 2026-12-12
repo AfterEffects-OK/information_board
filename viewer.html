@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>一覧表示 - A4 ギャラリー</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+  :root {
+    --bg: #121212;
+    --surface: #1e1e1e;
+    --surface-2: #282828;
+    --border: #333;
+    --text: #f3f4f6;
+    --muted: #9ca3af;
+    --accent: #3b82f6;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, sans-serif;
+    padding: 16px;
+  }
+  .top-nav {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+  .nav-link {
+    display: inline-block;
+    background: var(--surface-2);
+    color: var(--text);
+    text-decoration: none;
+    border: 1px solid var(--border);
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .nav-link:hover { border-color: var(--accent); }
+  .toolbar {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 16px;
+    margin-bottom: 16px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .toolbar-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  input[type="text"], select {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 7px 12px;
+    border-radius: 6px;
+    font-size: 13px;
+  }
+  button {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 7px 12px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:hover { background: #333; }
+  button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 16px;
+  }
+  .grid.small { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .grid.large { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+
+  .card {
+    background: var(--surface);
+    border: 2px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+  .card.checked { border-color: var(--accent); background: rgba(59, 130, 246, 0.08); }
+  .check-wrap {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 10;
+    background: rgba(18, 18, 18, 0.8);
+    padding: 4px;
+    border-radius: 4px;
+    display: flex;
+  }
+  .check-wrap input { width: 18px; height: 18px; cursor: pointer; accent-color: var(--accent); }
+  .a4-box {
+    width: 100%;
+    aspect-ratio: 1 / 1.414;
+    background: #222;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+  }
+  .a4-box img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
+  .type-badge {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    background: rgba(0, 0, 0, 0.78);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 4px;
+  }
+  .type-badge.pdf { background: #dc2626; }
+  .card-info { padding: 10px; border-top: 1px solid var(--border); cursor: pointer; }
+  .card-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 4px; }
+  .card-sub { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+  .status-pill { display: inline-block; margin-top: 6px; font-size: 11px; padding: 2px 6px; border-radius: 4px; background: var(--surface-2); color: #93c5fd; }
+
+  #detailModal {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(10, 10, 10, 0.94);
+    z-index: 100;
+    flex-direction: column;
+  }
+  #detailModal.open { display: flex; }
+  .modal-header {
+    padding: 12px 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .modal-body { flex: 1; overflow-y: auto; padding: 20px; }
+  .pages-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 20px; max-width: 1400px; margin: 0 auto; }
+  .page-card { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; cursor: zoom-in; }
+  .page-card img { width: 100%; height: auto; display: block; background: #fff; }
+  .page-label { padding: 6px 10px; font-size: 12px; text-align: center; color: var(--muted); }
+
+  #zoomModal {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.96);
+    z-index: 200;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    cursor: zoom-out;
+  }
+  #zoomModal.open { display: flex; }
+  #zoomModal img { max-width: 95vw; max-height: 95vh; background: #fff; }
+  .loader { text-align: center; padding: 40px; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+
+<div class="top-nav">
+  <strong>A4 ドキュメント＆画像 一覧</strong>
+  <a class="nav-link" href="<?= webAppUrl ?>?page=admin">⚙ ファイル管理ページへ</a>
+</div>
+
+<div class="toolbar">
+  <div class="toolbar-group">
+    <input type="text" id="searchInput" placeholder="管理ID・ファイル名・カテゴリで検索..." style="width: 230px;">
+    <select id="categoryFilter"><option value="ALL">すべてのカテゴリ</option></select>
+    <select id="sortSelect">
+      <option value="order_asc">表示順（シート順）</option>
+      <option value="name_asc">ファイル名（昇順）</option>
+      <option value="name_desc">ファイル名（降順）</option>
+      <option value="updated_desc">更新日時（新しい順）</option>
+      <option value="updated_asc">更新日時（古い順）</option>
+    </select>
+  </div>
+
+  <div class="toolbar-group">
+    <button id="onlyCheckedBtn">選択中のみ (<span id="checkedCount">0</span>)</button>
+    <button id="selectAllBtn">全選択</button>
+    <button id="clearCheckBtn">解除</button>
+    <select id="bulkStatusSelect">
+      <option value="確認済">ステータス: 確認済</option>
+      <option value="要再確認">ステータス: 要再確認</option>
+      <option value="保留">ステータス: 保留</option>
+    </select>
+    <button id="saveStatusBtn" disabled>シートへ反映 (<span id="saveTargetCount">0</span>)</button>
+    <span id="saveMsg" style="font-size: 12px; color: var(--muted);"></span>
+    <span style="color:var(--border);">|</span>
+    <button data-size="small">小</button>
+    <button data-size="medium" class="active">中</button>
+    <button data-size="large">大</button>
+  </div>
+</div>
+
+<div id="statusMsg" class="loader">表示対象データを読み込み中...</div>
+<div id="grid" class="grid"></div>
+
+<div id="detailModal">
+  <div class="modal-header">
+    <div>
+      <strong id="modalTitle">ファイル名</strong>
+      <span id="modalPageCount" style="color: var(--muted); font-size: 13px; margin-left: 10px;"></span>
+    </div>
+    <button id="closeDetailBtn">一覧に戻る (Esc)</button>
+  </div>
+  <div class="modal-body">
+    <div id="modalLoader" class="loader" style="display:none;">全ページを展開中...</div>
+    <div id="pagesGrid" class="pages-grid"></div>
+  </div>
+</div>
+
+<div id="zoomModal"><img id="zoomImg" src="" alt="拡大プレビュー"></div>
+
+<script>
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+  let allFiles = [];
+  const checkedIds = new Set();
+  let onlyChecked = false;
+
+  const grid = document.getElementById('grid');
+  const statusMsg = document.getElementById('statusMsg');
+  const searchInput = document.getElementById('searchInput');
+  const categoryFilter = document.getElementById('categoryFilter');
+  const sortSelect = document.getElementById('sortSelect');
+  const onlyCheckedBtn = document.getElementById('onlyCheckedBtn');
+  const checkedCountEl = document.getElementById('checkedCount');
+  const bulkStatusSelect = document.getElementById('bulkStatusSelect');
+  const saveStatusBtn = document.getElementById('saveStatusBtn');
+  const saveTargetCountEl = document.getElementById('saveTargetCount');
+  const saveMsgEl = document.getElementById('saveMsg');
+
+  window.onload = () => {
+    google.script.run
+      .withSuccessHandler(initData)
+      .withFailureHandler(err => { statusMsg.textContent = '読み込みエラー: ' + err.message; })
+      .getVisibleFiles();
+  };
+
+  function initData(files) {
+    allFiles = files || [];
+    if (allFiles.length === 0) {
+      statusMsg.textContent = '表示対象のファイルがありません。ファイル管理ページから表示設定を確認してください。';
+      return;
+    }
+    statusMsg.style.display = 'none';
+    const categories = [...new Set(allFiles.map(f => f.category))];
+    categories.forEach(cat => {
+      const opt = document.createElement('option');
+      opt.value = cat;
+      opt.textContent = cat;
+      categoryFilter.appendChild(opt);
+    });
+    renderGrid();
+  }
+
+  function syncSelectionUI() {
+    checkedCountEl.textContent = checkedIds.size;
+    saveTargetCountEl.textContent = checkedIds.size;
+    saveStatusBtn.disabled = checkedIds.size === 0;
+  }
+
+  function getFilteredFiles() {
+    const keyword = searchInput.value.trim().toLowerCase();
+    const category = categoryFilter.value;
+    const sortBy = sortSelect.value;
+
+    let list = allFiles.filter(f => {
+      if (onlyChecked && !checkedIds.has(f.id)) return false;
+      if (category !== 'ALL' && f.category !== category) return false;
+      if (keyword) {
+        const target = `${f.manageId} ${f.name} ${f.category} ${f.status} ${f.memo}`.toLowerCase();
+        if (!target.includes(keyword)) return false;
+      }
+      return true;
+    });
+
+    list.sort((a, b) => {
+      switch (sortBy) {
+        case 'order_asc': return a.order - b.order;
+        case 'name_asc': return a.name.localeCompare(b.name, 'ja');
+        case 'name_desc': return b.name.localeCompare(a.name, 'ja');
+        case 'updated_desc': return b.updated.localeCompare(a.updated);
+        case 'updated_asc': return a.updated.localeCompare(b.updated);
+        default: return 0;
+      }
+    });
+    return list;
+  }
+
+  function renderGrid() {
+    const list = getFilteredFiles();
+    grid.innerHTML = '';
+    syncSelectionUI();
+
+    if (list.length === 0) {
+      statusMsg.style.display = 'block';
+      statusMsg.textContent = '条件に一致するファイルがありません。';
+      return;
+    }
+    statusMsg.style.display = 'none';
+
+    list.forEach(file => {
+      const isPdf = file.mimeType === 'application/pdf';
+      const isChecked = checkedIds.has(file.id);
+      const card = document.createElement('div');
+      card.className = `card ${isChecked ? 'checked' : ''}`;
+      card.innerHTML = `
+        <div class="check-wrap"><input type="checkbox" ${isChecked ? 'checked' : ''}></div>
+        <div class="a4-box">
+          <img src="${file.thumbUrl}" alt="${file.name}" loading="lazy">
+          <span class="type-badge ${isPdf ? 'pdf' : ''}">${isPdf ? 'PDF' : 'IMG'}</span>
+        </div>
+        <div class="card-info">
+          <div class="card-title" title="${file.name}">${file.name}</div>
+          <div class="card-sub">
+            <span>${file.manageId} · ${file.category}</span>
+            <span>${file.updated.split(' ')[0]}</span>
+          </div>
+          ${file.status ? `<div class="status-pill">${file.status}</div>` : ''}
+        </div>
+      `;
+
+      const checkbox = card.querySelector('input[type="checkbox"]');
+      checkbox.onchange = (e) => {
+        if (e.target.checked) { checkedIds.add(file.id); card.classList.add('checked'); }
+        else { checkedIds.delete(file.id); card.classList.remove('checked'); }
+        syncSelectionUI();
+        if (onlyChecked) renderGrid();
+      };
+
+      card.querySelector('.a4-box').onclick = () => openDetailModal(file);
+      card.querySelector('.card-info').onclick = () => openDetailModal(file);
+      grid.appendChild(card);
+    });
+  }
+
+  const detailModal = document.getElementById('detailModal');
+  const pagesGrid = document.getElementById('pagesGrid');
+  const modalLoader = document.getElementById('modalLoader');
+  const modalTitle = document.getElementById('modalTitle');
+  const modalPageCount = document.getElementById('modalPageCount');
+
+  function openDetailModal(file) {
+    modalTitle.textContent = `${file.name} (${file.manageId})`;
+    modalPageCount.textContent = '';
+    pagesGrid.innerHTML = '';
+    modalLoader.style.display = 'block';
+    detailModal.classList.add('open');
+
+    google.script.run
+      .withSuccessHandler(async (data) => {
+        modalLoader.style.display = 'none';
+        if (data.mimeType === 'application/pdf') {
+          await renderAllPdfPages(data.base64);
+        } else {
+          modalPageCount.textContent = '1ページ（画像）';
+          addPageCard(`data:${data.mimeType};base64,${data.base64}`, '1 / 1 ページ');
+        }
+      })
+      .withFailureHandler(err => { modalLoader.textContent = '取得エラー: ' + err.message; })
+      .getFileBase64(file.id);
+  }
+
+  async function renderAllPdfPages(base64) {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const pdfDoc = await pdfjsLib.getDocument({ data: bytes }).promise;
+    const total = pdfDoc.numPages;
+    modalPageCount.textContent = `全 ${total} ページ`;
+
+    for (let p = 1; p <= total; p++) {
+      const page = await pdfDoc.getPage(p);
+      const viewport = page.getViewport({ scale: 1.5 });
+      const canvas = document.createElement('canvas');
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+      addPageCard(canvas.toDataURL('image/jpeg', 0.9), `${p} / ${total} ページ`);
+    }
+  }
+
+  function addPageCard(imgSrc, labelText) {
+    const div = document.createElement('div');
+    div.className = 'page-card';
+    div.innerHTML = `<img src="${imgSrc}" alt="${labelText}"><div class="page-label">${labelText}（クリックで拡大）</div>`;
+    div.onclick = () => {
+      document.getElementById('zoomImg').src = imgSrc;
+      document.getElementById('zoomModal').classList.add('open');
+    };
+    pagesGrid.appendChild(div);
+  }
+
+  saveStatusBtn.onclick = () => {
+    if (checkedIds.size === 0) return;
+    const selectedStatus = bulkStatusSelect.value;
+    const targetItems = allFiles.filter(f => checkedIds.has(f.id)).map(f => ({
+      manageId: f.manageId, fileId: f.id, status: selectedStatus, selected: true
+    }));
+
+    saveStatusBtn.disabled = true;
+    saveMsgEl.textContent = '送信中...';
+
+    google.script.run
+      .withSuccessHandler(res => {
+        saveMsgEl.textContent = res.message;
+        allFiles.forEach(f => { if (checkedIds.has(f.id)) f.status = selectedStatus; });
+        renderGrid();
+      })
+      .withFailureHandler(err => { saveMsgEl.textContent = 'エラー: ' + err.message; syncSelectionUI(); })
+      .updateSelectionStatus({ items: targetItems, clearUnselected: false });
+  };
+
+  searchInput.oninput = renderGrid;
+  categoryFilter.onchange = renderGrid;
+  sortSelect.onchange = renderGrid;
+
+  onlyCheckedBtn.onclick = () => {
+    onlyChecked = !onlyChecked;
+    onlyCheckedBtn.classList.toggle('active', onlyChecked);
+    renderGrid();
+  };
+
+  document.getElementById('selectAllBtn').onclick = () => {
+    getFilteredFiles().forEach(f => checkedIds.add(f.id));
+    renderGrid();
+  };
+
+  document.getElementById('clearCheckBtn').onclick = () => {
+    checkedIds.clear();
+    onlyChecked = false;
+    onlyCheckedBtn.classList.remove('active');
+    renderGrid();
+  };
+
+  document.querySelectorAll('[data-size]').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('[data-size]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      grid.className = `grid ${btn.dataset.size === 'medium' ? '' : btn.dataset.size}`;
+    };
+  });
+
+  document.getElementById('closeDetailBtn').onclick = () => detailModal.classList.remove('open');
+  document.getElementById('zoomModal').onclick = () => document.getElementById('zoomModal').classList.remove('open');
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      const zoomModal = document.getElementById('zoomModal');
+      if (zoomModal.classList.contains('open')) zoomModal.classList.remove('open');
+      else if (detailModal.classList.contains('open')) detailModal.classList.remove('open');
+    }
+  });
+</script>
+</body>
+</html>
