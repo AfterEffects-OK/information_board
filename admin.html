@@ -13,7 +13,6 @@
     --text: #f3f4f6;
     --muted: #9ca3af;
     --accent: #3b82f6;
-    --ok: #10b981;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -73,7 +72,6 @@
   }
   button:hover { background: #333; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.success { background: var(--ok); border-color: var(--ok); color: #052e16; }
 
   .table-wrap {
     background: var(--surface);
@@ -94,12 +92,13 @@
 
 <div class="top-nav">
   <strong>ファイル管理ページ（表示設定・同期・メタ情報）</strong>
-  <a class="nav-link" href="<?= webAppUrl ?>?page=viewer">👁 一覧表示ページへ</a>
+  <a class="nav-link" href="./index.html">👁 一覧表示ページへ</a>
 </div>
 
 <div class="toolbar">
   <div class="toolbar-group">
     <input type="text" id="filterInput" placeholder="管理ID・ファイル名・カテゴリで絞り込み..." style="width: 240px;">
+    <button id="initSchemaBtn">🛠 シート・列初期化</button>
     <button id="syncBtn">🔄 ドライブ同期</button>
     <button id="idFillBtn">🆔 未採番ID付与</button>
   </div>
@@ -129,6 +128,31 @@
 </div>
 
 <script>
+  const API_URL = 'https://script.google.com/macros/s/AKfycbwIXCHtT8UlVHc-LjxlvuDpF0UU2VUcCbGdHaqzjL76eRXIVx_QgAb4SsWSiPi-g9an/exec';
+  const API_TOKEN = '任意の秘密文字列に変更してください';
+
+  async function apiGet(params = {}) {
+    const url = new URL(API_URL);
+    url.searchParams.set('token', API_TOKEN);
+    Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
+
+    const res = await fetch(url.toString(), { method: 'GET' });
+    const json = await res.json();
+    if (!json.ok) throw new Error(json.error || 'API GET Error');
+    return json;
+  }
+
+  async function apiPost(payload = {}) {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ token: API_TOKEN, ...payload })
+    });
+    const json = await res.json();
+    if (!json.ok) throw new Error(json.error || 'API POST Error');
+    return json;
+  }
+
   let rowsData = [];
   const tbody = document.getElementById('tbody');
   const loading = document.getElementById('loading');
@@ -136,24 +160,22 @@
   const filterInput = document.getElementById('filterInput');
   const msgArea = document.getElementById('msgArea');
 
-  window.onload = loadAdminData;
+  window.addEventListener('DOMContentLoaded', loadAdminData);
 
-  function loadAdminData() {
+  async function loadAdminData() {
     loading.style.display = 'block';
     loading.textContent = '管理データを読み込み中...';
     tableWrap.style.display = 'none';
 
-    google.script.run
-      .withSuccessHandler(data => {
-        rowsData = data || [];
-        loading.style.display = 'none';
-        tableWrap.style.display = 'block';
-        renderTable();
-      })
-      .withFailureHandler(err => {
-        loading.textContent = '読み込みエラー: ' + err.message;
-      })
-      .getAllFilesForAdmin();
+    try {
+      const res = await apiGet({ action: 'admin_list' });
+      rowsData = res.files || [];
+      loading.style.display = 'none';
+      tableWrap.style.display = 'block';
+      renderTable();
+    } catch (err) {
+      loading.textContent = '読み込みエラー: ' + err.message;
+    }
   }
 
   function renderTable() {
@@ -199,42 +221,47 @@
 
   filterInput.oninput = renderTable;
 
-  document.getElementById('saveBtn').onclick = () => {
+  document.getElementById('saveBtn').onclick = async () => {
     msgArea.textContent = '保存中...';
-    google.script.run
-      .withSuccessHandler(res => {
-        msgArea.textContent = `${res.updatedCount}件の変更を保存しました。`;
-      })
-      .withFailureHandler(err => {
-        msgArea.textContent = '保存エラー: ' + err.message;
-      })
-      .saveAdminChanges(rowsData);
+    try {
+      const res = await apiPost({ action: 'save_admin', rows: rowsData });
+      msgArea.textContent = `${res.result.updatedCount}件の変更を保存しました。`;
+    } catch (err) {
+      msgArea.textContent = '保存エラー: ' + err.message;
+    }
   };
 
-  document.getElementById('syncBtn').onclick = () => {
+  document.getElementById('syncBtn').onclick = async () => {
     msgArea.textContent = 'ドライブと同期中...';
-    google.script.run
-      .withSuccessHandler(res => {
-        msgArea.textContent = `同期完了（新規${res.addedCount}件 / 更新${res.updatedCount}件）`;
-        loadAdminData();
-      })
-      .withFailureHandler(err => {
-        msgArea.textContent = '同期エラー: ' + err.message;
-      })
-      .syncDriveFolder();
+    try {
+      const res = await apiPost({ action: 'sync_drive' });
+      msgArea.textContent = `同期完了（新規${res.result.addedCount}件 / 更新${res.result.updatedCount}件）`;
+      await loadAdminData();
+    } catch (err) {
+      msgArea.textContent = '同期エラー: ' + err.message;
+    }
   };
 
-  document.getElementById('idFillBtn').onclick = () => {
+  document.getElementById('idFillBtn').onclick = async () => {
     msgArea.textContent = '管理IDを付与中...';
-    google.script.run
-      .withSuccessHandler(res => {
-        msgArea.textContent = `${res.updatedCount}件に管理IDを付与しました。`;
-        loadAdminData();
-      })
-      .withFailureHandler(err => {
-        msgArea.textContent = 'エラー: ' + err.message;
-      })
-      .backfillManageIds();
+    try {
+      const res = await apiPost({ action: 'backfill_ids' });
+      msgArea.textContent = `${res.result.updatedCount}件に管理IDを付与しました。`;
+      await loadAdminData();
+    } catch (err) {
+      msgArea.textContent = 'エラー: ' + err.message;
+    }
+  };
+
+  document.getElementById('initSchemaBtn').onclick = async () => {
+    msgArea.textContent = 'シート・カラムを確認中...';
+    try {
+      const res = await apiPost({ action: 'init_schema' });
+      msgArea.textContent = res.result.message;
+      await loadAdminData();
+    } catch (err) {
+      msgArea.textContent = '初期化エラー: ' + err.message;
+    }
   };
 </script>
 </body>
