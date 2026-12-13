@@ -593,7 +593,12 @@
   }
 
   function parseSingleWeekdayToken(token) {
-    const cleaned = String(token || '')
+    if (token === null || token === undefined || token === '') return NaN;
+    if (typeof token === 'number') {
+      return Number.isInteger(token) && token >= 0 && token <= 6 ? token : NaN;
+    }
+
+    const cleaned = String(token)
       .trim()
       .replace(/曜日$/u, '')
       .replace(/曜$/u, '')
@@ -601,22 +606,24 @@
     if (!cleaned) return NaN;
 
     const map = {
-      '0': 0, '日': 0, 'sun': 0, 'sunday': 0,
-      '1': 1, '月': 1, 'mon': 1, 'monday': 1,
-      '2': 2, '火': 2, 'tue': 2, 'tues': 2, 'tuesday': 2,
-      '3': 3, '水': 3, 'wed': 3, 'wednesday': 3,
-      '4': 4, '木': 4, 'thu': 4, 'thur': 4, 'thurs': 4, 'thursday': 4,
-      '5': 5, '金': 5, 'fri': 5, 'friday': 5,
-      '6': 6, '土': 6, 'sat': 6, 'saturday': 6
+      '0': 0, '０': 0, '日': 0, 'sun': 0, 'sunday': 0,
+      '1': 1, '１': 1, '月': 1, 'mon': 1, 'monday': 1,
+      '2': 2, '２': 2, '火': 2, 'tue': 2, 'tues': 2, 'tuesday': 2,
+      '3': 3, '３': 3, '水': 3, 'wed': 3, 'wednesday': 3,
+      '4': 4, '４': 4, '木': 4, 'thu': 4, 'thur': 4, 'thurs': 4, 'thursday': 4,
+      '5': 5, '５': 5, '金': 5, 'fri': 5, 'friday': 5,
+      '6': 6, '６': 6, '土': 6, 'sat': 6, 'saturday': 6
     };
 
-    return cleaned in map ? map[cleaned] : NaN;
+    return Object.prototype.hasOwnProperty.call(map, cleaned) ? map[cleaned] : NaN;
   }
 
   function normalizeDaysOfWeek(rawDays) {
     let arr = [];
     if (Array.isArray(rawDays)) {
       arr = rawDays;
+    } else if (typeof rawDays === 'number') {
+      arr = [rawDays];
     } else if (typeof rawDays === 'string' && rawDays.trim()) {
       const trimmed = rawDays.trim();
       if (trimmed.startsWith('[')) {
@@ -639,9 +646,9 @@
   }
 
   function isItemVisibleNow(item, nowDate = new Date()) {
-    const startRaw = item.startAt ?? item.start_at ?? item.displayStart ?? '';
-    const endRaw = item.endAt ?? item.end_at ?? item.displayEnd ?? '';
-    const daysRaw = item.daysOfWeek ?? item.days_of_week ?? item.weekdays ?? [];
+    const startRaw = item.startAt ?? item.start_at ?? item.displayStart ?? item['表示開始日時'] ?? '';
+    const endRaw = item.endAt ?? item.end_at ?? item.displayEnd ?? item['表示終了日時'] ?? '';
+    const daysRaw = item.daysOfWeek ?? item.days_of_week ?? item.weekdays ?? item['表示曜日'] ?? [];
 
     const startD = parseDateTimeValue(startRaw);
     if (startD && nowDate < startD) {
