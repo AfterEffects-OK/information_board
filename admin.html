@@ -194,8 +194,37 @@
   }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
-  th { background: var(--surface-2); color: var(--muted); font-size: 12px; position: sticky; top: 0; }
+  th { background: var(--surface-2); color: var(--muted); font-size: 12px; position: sticky; top: 0; z-index: 2; }
   tr:hover { background: rgba(255,255,255,0.02); }
+  tr.dragging {
+    opacity: 0.45;
+    background: rgba(59, 130, 246, 0.12);
+  }
+  tr.drag-over-top {
+    box-shadow: inset 0 3px 0 var(--accent);
+  }
+  tr.drag-over-bottom {
+    box-shadow: inset 0 -3px 0 var(--accent);
+  }
+  .drag-handle {
+    cursor: grab;
+    user-select: none;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1;
+    padding: 4px 6px;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .drag-handle:hover {
+    color: var(--text);
+    background: var(--surface-2);
+  }
+  .drag-handle:active {
+    cursor: grabbing;
+  }
   .thumb { width: 42px; height: 58px; object-fit: contain; background: #fff; border-radius: 3px; display: block; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
   .orig-name { font-size: 12px; color: var(--muted); word-break: break-all; }
@@ -224,6 +253,7 @@
 <div class="toolbar">
   <div class="toolbar-group">
     <input type="text" id="filterInput" placeholder="管理ID・タイトル・ファイル名・カテゴリで絞り込み..." style="width: 270px;">
+    <button type="button" id="sortUpdatedDescBtn" title="更新日時の降順（新しい順）に並べ替え">🕒 更新日時降順</button>
     <button type="button" id="initSchemaBtn">🛠 シート・列初期化</button>
     <button type="button" id="syncBtn">🔄 ドライブ同期</button>
     <button type="button" id="idFillBtn">🆔 未採番ID付与</button>
@@ -289,6 +319,7 @@
   <table>
     <thead>
       <tr>
+        <th style="width:44px;" title="ドラッグして表示順を入れ替え">移動</th>
         <th style="width:60px;">表示</th>
         <th style="width:56px;">表紙</th>
         <th style="width:120px;">管理ID</th>
@@ -319,6 +350,32 @@
     const t = String((row && row.title) || '').trim();
     if (t) return t;
     return stripExtension((row && row.name) || '');
+  }
+
+  function parseUpdatedTimestamp(updatedStr) {
+    const raw = String(updatedStr || '').trim();
+    if (!raw) return 0;
+    const normalized = raw.replace(/\//g, '-').replace(' ', 'T');
+    const parsed = Date.parse(normalized);
+    if (!Number.isNaN(parsed)) return parsed;
+    const fallback = Date.parse(raw);
+    return Number.isNaN(fallback) ? 0 : fallback;
+  }
+
+  function sortRowsByUpdatedDesc(rows) {
+    return rows.slice().sort((a, b) => {
+      const diff = parseUpdatedTimestamp(b.updated) - parseUpdatedTimestamp(a.updated);
+      if (diff !== 0) return diff;
+      const titleA = getRowTitle(a);
+      const titleB = getRowTitle(b);
+      return titleA.localeCompare(titleB, 'ja');
+    });
+  }
+
+  function reassignSequentialOrders(rows, startFrom = 1) {
+    rows.forEach((row, index) => {
+      row.order = startFrom + index;
+    });
   }
 
   function getApiConfig() {
@@ -442,12 +499,16 @@
     }
   };
 
-  // --- 管理テーブル・JSON設定インポート ---
+  // --- 管理テーブル・ドラッグ並び替え・JSON設定インポート ---
   let rowsData = [];
+  let draggedRowIndex = null;
+  let dragDropPosition = null;
+
   const tbody = document.getElementById('tbody');
   const loading = document.getElementById('loading');
   const tableWrap = document.getElementById('tableWrap');
   const filterInput = document.getElementById('filterInput');
+  const sortUpdatedDescBtn = document.getElementById('sortUpdatedDescBtn');
   const msgArea = document.getElementById('msgArea');
 
   const configPanel = document.getElementById('configPanel');
@@ -582,10 +643,11 @@
 
     try {
       const res = await apiGet({ action: 'admin_list' });
-      rowsData = (res.files || []).map(r => ({
+      const normalized = (res.files || []).map(r => ({
         ...r,
         title: getRowTitle(r)
       }));
+      rowsData = sortRowsByUpdatedDesc(normalized);
       loading.style.display = 'none';
       tableWrap.style.display = 'block';
       renderTable();
@@ -595,21 +657,40 @@
     }
   }
 
+  sortUpdatedDescBtn.onclick = () => {
+    rowsData = sortRowsByUpdatedDesc(rowsData);
+    renderTable();
+    msgArea.textContent = '更新日時の降順（新しい順）に並べ替えました（表示順番号は変更していません）。';
+  };
+
+  function clearRowDragIndicators() {
+    tbody.querySelectorAll('tr').forEach(tr => {
+      tr.classList.remove('dragging', 'drag-over-top', 'drag-over-bottom');
+    });
+  }
+
   function renderTable() {
     const kw = filterInput.value.trim().toLowerCase();
+    const isFiltering = Boolean(kw);
     tbody.innerHTML = '';
 
     rowsData.forEach((row, idx) => {
       const displayTitle = getRowTitle(row);
       const defaultTitle = stripExtension(row.name);
 
-      if (kw) {
+      if (isFiltering) {
         const hay = `${row.manageId} ${displayTitle} ${row.name} ${row.category} ${row.memo}`.toLowerCase();
         if (!hay.includes(kw)) return;
       }
 
       const tr = document.createElement('tr');
+      tr.dataset.idx = String(idx);
+      tr.draggable = !isFiltering;
+
       tr.innerHTML = `
+        <td style="text-align:center;">
+          <span class="drag-handle" title="${isFiltering ? '絞り込み解除後にドラッグ並び替えできます' : 'ドラッグして表示順を入れ替え'}" style="${isFiltering ? 'opacity:0.35;cursor:not-allowed;' : ''}">⠿</span>
+        </td>
         <td><input type="checkbox" ${row.visible ? 'checked' : ''} data-idx="${idx}" data-field="visible" style="width:18px;height:18px;cursor:pointer;"></td>
         <td>${row.thumbUrl ? `<img class="thumb" src="${row.thumbUrl}" loading="lazy">` : '-'}</td>
         <td class="mono">${row.manageId}</td>
@@ -620,6 +701,94 @@
         <td><input type="text" value="${escapeAttr(row.memo)}" data-idx="${idx}" data-field="memo" style="width:175px;"></td>
         <td style="font-size:12px;color:var(--muted);">${escapeHtml(row.updated)}</td>
       `;
+
+      // 入力要素上では行ドラッグを無効化し、テキスト選択・数値入力を快適にする
+      tr.querySelectorAll('input').forEach(inp => {
+        inp.addEventListener('mousedown', e => {
+          e.stopPropagation();
+          tr.draggable = false;
+        });
+        inp.addEventListener('mouseup', () => {
+          if (!isFiltering) tr.draggable = true;
+        });
+        inp.addEventListener('blur', () => {
+          if (!isFiltering) tr.draggable = true;
+        });
+      });
+
+      if (!isFiltering) {
+        tr.addEventListener('dragstart', e => {
+          if (e.target && e.target.tagName === 'INPUT') {
+            e.preventDefault();
+            return;
+          }
+          draggedRowIndex = idx;
+          dragDropPosition = null;
+          tr.classList.add('dragging');
+          if (e.dataTransfer) {
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', String(idx));
+          }
+        });
+
+        tr.addEventListener('dragover', e => {
+          if (draggedRowIndex === null) return;
+          e.preventDefault();
+          if (e.dataTransfer) {
+            e.dataTransfer.dropEffect = 'move';
+          }
+          const targetIdx = Number(tr.dataset.idx);
+          if (Number.isNaN(targetIdx) || targetIdx === draggedRowIndex) {
+            tr.classList.remove('drag-over-top', 'drag-over-bottom');
+            return;
+          }
+          const rect = tr.getBoundingClientRect();
+          const insertBefore = (e.clientY - rect.top) < rect.height / 2;
+          dragDropPosition = insertBefore ? 'top' : 'bottom';
+
+          tbody.querySelectorAll('tr').forEach(other => {
+            other.classList.remove('drag-over-top', 'drag-over-bottom');
+          });
+          tr.classList.add(insertBefore ? 'drag-over-top' : 'drag-over-bottom');
+        });
+
+        tr.addEventListener('drop', e => {
+          if (draggedRowIndex === null) return;
+          e.preventDefault();
+          e.stopPropagation();
+
+          const fromIdx = draggedRowIndex;
+          const targetIdx = Number(tr.dataset.idx);
+          const position = dragDropPosition || 'top';
+
+          clearRowDragIndicators();
+          draggedRowIndex = null;
+          dragDropPosition = null;
+
+          if (Number.isNaN(targetIdx) || fromIdx === targetIdx) return;
+
+          const [movedItem] = rowsData.splice(fromIdx, 1);
+          let insertAt = targetIdx;
+          if (fromIdx < targetIdx) {
+            insertAt = position === 'top' ? targetIdx - 1 : targetIdx;
+          } else {
+            insertAt = position === 'top' ? targetIdx : targetIdx + 1;
+          }
+          insertAt = Math.max(0, Math.min(rowsData.length, insertAt));
+          rowsData.splice(insertAt, 0, movedItem);
+
+          reassignSequentialOrders(rowsData, 1);
+          renderTable();
+          msgArea.textContent = '並び順を入れ替えました（「💾 変更を保存」で確定してください）。';
+        });
+
+        tr.addEventListener('dragend', () => {
+          clearRowDragIndicators();
+          draggedRowIndex = null;
+          dragDropPosition = null;
+        });
+      }
+
       tbody.appendChild(tr);
     });
 
