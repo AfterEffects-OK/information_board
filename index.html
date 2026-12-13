@@ -310,6 +310,7 @@
 <script>
   const STORAGE_URL_KEY = 'a4_gallery_api_url';
   const STORAGE_TOKEN_KEY = 'a4_gallery_api_token';
+  const AUTO_REFRESH_INTERVAL_MS = 30000; // 30秒ごとに自動更新（無効化する場合は 0）
 
   function getApiConfig() {
     return {
@@ -337,8 +338,12 @@
     const url = new URL(baseUrl);
     url.searchParams.set('token', token);
     Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
+    url.searchParams.set('_t', String(Date.now()));
 
-    const res = await fetch(url.toString(), { method: 'GET' });
+    const res = await fetch(url.toString(), {
+      method: 'GET',
+      cache: 'no-store'
+    });
     const json = await res.json();
     if (!json.ok) throw new Error(json.error || 'API GET Error');
     return json;
@@ -402,6 +407,7 @@
       updateConfigStatusDisplay('インポートして保存しました。読み込み中...');
       configPanel.classList.remove('open');
       await loadPublicFiles();
+      startAutoRefresh();
       updateConfigStatusDisplay('読み込み完了');
     } catch (err) {
       updateConfigStatusDisplay(`インポート失敗: ${err.message}`);
@@ -449,6 +455,7 @@
   });
 
   cfgClearBtn.onclick = () => {
+    stopAutoRefresh();
     clearApiConfig();
     cfgFileInput.value = '';
     updateConfigStatusDisplay('保存情報を削除しました。');
@@ -460,9 +467,11 @@
     countText.textContent = '0件';
   };
 
-  // --- 一覧描画・検索・プレビュー ---
+  // --- 一覧描画・自動更新・検索・プレビュー ---
   let publicFiles = [];
   let selectedCategory = '';
+  let autoRefreshTimerId = null;
+  let isRefreshingPublicFiles = false;
 
   const categoryButtons = document.getElementById('categoryButtons');
   const searchInput = document.getElementById('searchInput');
@@ -476,12 +485,20 @@
   const modalBody = document.getElementById('modalBody');
   const modalCloseBtn = document.getElementById('modalCloseBtn');
 
-  window.addEventListener('DOMContentLoaded', loadPublicFiles);
-  document.getElementById('reloadBtn').onclick = loadPublicFiles;
+  document.getElementById('reloadBtn').onclick = () => loadPublicFiles({ silent: false });
   searchInput.oninput = renderGrid;
 
-  async function loadPublicFiles() {
+  function getFreshThumbUrl(item) {
+    if (!item || !item.thumbUrl) return '';
+    const sep = item.thumbUrl.includes('?') ? '&' : '?';
+    const v = encodeURIComponent(item.updated || Date.now());
+    return `${item.thumbUrl}${sep}v=${v}`;
+  }
+
+  async function loadPublicFiles(options = {}) {
+    const { silent = false } = options;
     const cfg = getApiConfig();
+
     if (!cfg.url || !cfg.token) {
       grid.style.display = 'none';
       loading.style.display = 'block';
@@ -490,9 +507,14 @@
       return;
     }
 
-    loading.style.display = 'block';
-    loading.textContent = '一覧を読み込み中...';
-    grid.style.display = 'none';
+    if (isRefreshingPublicFiles) return;
+    isRefreshingPublicFiles = true;
+
+    if (!silent) {
+      loading.style.display = 'block';
+      loading.textContent = '一覧を読み込み中...';
+      grid.style.display = 'none';
+    }
 
     try {
       const res = await apiGet({ action: 'public_list' });
@@ -502,10 +524,51 @@
       grid.style.display = 'grid';
       renderGrid();
     } catch (err) {
-      loading.style.display = 'block';
-      loading.textContent = '読み込みエラー: ' + err.message;
+      if (!silent) {
+        loading.style.display = 'block';
+        loading.textContent = '読み込みエラー: ' + err.message;
+      }
+    } finally {
+      isRefreshingPublicFiles = false;
     }
   }
+
+  function startAutoRefresh() {
+    stopAutoRefresh();
+    if (!AUTO_REFRESH_INTERVAL_MS || AUTO_REFRESH_INTERVAL_MS <= 0) return;
+
+    autoRefreshTimerId = setInterval(() => {
+      if (document.hidden) return;
+      if (modalBackdrop.classList.contains('open')) return;
+      if (document.activeElement === searchInput) return;
+
+      const cfg = getApiConfig();
+      if (!cfg.url || !cfg.token) return;
+
+      loadPublicFiles({ silent: true });
+    }, AUTO_REFRESH_INTERVAL_MS);
+  }
+
+  function stopAutoRefresh() {
+    if (autoRefreshTimerId !== null) {
+      clearInterval(autoRefreshTimerId);
+      autoRefreshTimerId = null;
+    }
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    loadPublicFiles({ silent: false });
+    startAutoRefresh();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      const cfg = getApiConfig();
+      if (cfg.url && cfg.token) {
+        loadPublicFiles({ silent: true });
+      }
+    }
+  });
 
   function buildCategoryButtons() {
     const cats = Array.from(
@@ -566,11 +629,12 @@
     }
 
     filtered.forEach(item => {
+      const freshThumb = getFreshThumbUrl(item);
       const card = document.createElement('div');
       card.className = 'card';
       card.innerHTML = `
         <div class="thumb-wrap">
-          ${item.thumbUrl ? `<img src="${escapeAttr(item.thumbUrl)}" alt="${escapeAttr(item.name)}" loading="lazy">` : '<span>No Preview</span>'}
+          ${freshThumb ? `<img src="${escapeAttr(freshThumb)}" alt="${escapeAttr(item.name)}" loading="lazy">` : '<span>No Preview</span>'}
         </div>
         <div class="card-body">
           <div class="card-title">${escapeHtml(item.name || '(名称なし)')}</div>
@@ -594,14 +658,15 @@
 
     modalBody.innerHTML = '';
     const mime = String(item.mimeType || '').toLowerCase();
+    const freshThumb = getFreshThumbUrl(item);
 
     if (mime === 'application/pdf' && item.fileId) {
       const iframe = document.createElement('iframe');
       iframe.src = `https://drive.google.com/file/d/${encodeURIComponent(item.fileId)}/preview`;
       modalBody.appendChild(iframe);
-    } else if (item.thumbUrl) {
+    } else if (freshThumb) {
       const img = document.createElement('img');
-      img.src = item.thumbUrl;
+      img.src = freshThumb;
       img.alt = item.name || '';
       modalBody.appendChild(img);
     }
