@@ -452,7 +452,13 @@
     <button type="button" class="active" data-cat="">すべて</button>
   </div>
   <div class="toolbar-group">
-    <input type="text" id="searchInput" placeholder="タイトル・メモ・管理IDで検索..." style="width: 240px;">
+    <select id="sortKeySelect" title="並び替え基準">
+      <option value="order">表示順（管理画面順）</option>
+      <option value="updated">更新日時</option>
+      <option value="title">タイトル</option>
+    </select>
+    <button type="button" id="sortDirBtn" title="昇順・降順を切り替え">↑ 昇順</button>
+    <input type="text" id="searchInput" placeholder="タイトル・メモ・管理IDで検索..." style="width: 220px;">
     <span id="countText" style="font-size: 12px; color: var(--muted);">0件</span>
   </div>
 </div>
@@ -553,6 +559,7 @@
   const STORAGE_URL_KEY = 'a4_gallery_api_url';
   const STORAGE_TOKEN_KEY = 'a4_gallery_api_token';
   const STORAGE_BG_KEY = 'a4_gallery_bg_config';
+  const STORAGE_SORT_KEY = 'a4_gallery_public_sort';
   const AUTO_REFRESH_INTERVAL_MS = 30000;
   const A4_RATIO = 1.414;
   const MIN_CARD_WIDTH = 120;
@@ -569,6 +576,16 @@
     if (title) return title;
     const stripped = stripExtension((item && item.name) || '');
     return stripped || String((item && item.name) || '').trim() || '(名称なし)';
+  }
+
+  function parseUpdatedTimestamp(updatedStr) {
+    const raw = String(updatedStr || '').trim();
+    if (!raw) return 0;
+    const normalized = raw.replace(/\//g, '-').replace(' ', 'T');
+    const parsed = Date.parse(normalized);
+    if (!Number.isNaN(parsed)) return parsed;
+    const fallback = Date.parse(raw);
+    return Number.isNaN(fallback) ? 0 : fallback;
   }
 
   const DEFAULT_BG_CONFIG = {
@@ -614,6 +631,27 @@
   function clearApiConfig() {
     localStorage.removeItem(STORAGE_URL_KEY);
     localStorage.removeItem(STORAGE_TOKEN_KEY);
+  }
+
+  function getSortConfig() {
+    try {
+      const raw = localStorage.getItem(STORAGE_SORT_KEY);
+      if (!raw) return { key: 'order', dir: 'asc' };
+      const parsed = JSON.parse(raw);
+      const key = ['order', 'updated', 'title'].includes(parsed.key) ? parsed.key : 'order';
+      const dir = parsed.dir === 'desc' ? 'desc' : 'asc';
+      return { key, dir };
+    } catch {
+      return { key: 'order', dir: 'asc' };
+    }
+  }
+
+  function saveSortConfig(cfg) {
+    try {
+      localStorage.setItem(STORAGE_SORT_KEY, JSON.stringify(cfg));
+    } catch {
+      // 保存不可時は無視
+    }
   }
 
   function getBgConfig() {
@@ -1146,13 +1184,16 @@
   });
   updatePageFullscreenButton();
 
-  // --- 一覧描画・画面内2段自動フィット・自動更新・検索・全画面プレビュー ---
+  // --- 一覧描画・並び替え・画面内2段自動フィット・自動更新・検索・全画面プレビュー ---
   let publicFiles = [];
   let selectedCategory = '';
+  let sortConfig = getSortConfig();
   let autoRefreshTimerId = null;
   let isRefreshingPublicFiles = false;
 
   const categoryButtons = document.getElementById('categoryButtons');
+  const sortKeySelect = document.getElementById('sortKeySelect');
+  const sortDirBtn = document.getElementById('sortDirBtn');
   const searchInput = document.getElementById('searchInput');
   const countText = document.getElementById('countText');
   const loading = document.getElementById('loading');
@@ -1165,6 +1206,46 @@
   const modalFullscreenBtn = document.getElementById('modalFullscreenBtn');
   const modalBody = document.getElementById('modalBody');
   const modalCloseBtn = document.getElementById('modalCloseBtn');
+
+  function syncSortControlsUI() {
+    sortKeySelect.value = sortConfig.key;
+    const isAsc = sortConfig.dir === 'asc';
+    sortDirBtn.textContent = isAsc ? '↑ 昇順' : '↓ 降順';
+    sortDirBtn.classList.toggle('active', !isAsc);
+  }
+
+  function sortItemsForDisplay(items) {
+    const sign = sortConfig.dir === 'desc' ? -1 : 1;
+    return items.slice().sort((a, b) => {
+      if (sortConfig.key === 'updated') {
+        const diff = (parseUpdatedTimestamp(a.updated) - parseUpdatedTimestamp(b.updated)) * sign;
+        if (diff !== 0) return diff;
+      } else if (sortConfig.key === 'title') {
+        const cmp = getDisplayTitle(a).localeCompare(getDisplayTitle(b), 'ja') * sign;
+        if (cmp !== 0) return cmp;
+      } else {
+        const orderA = Number.isFinite(Number(a.order)) ? Number(a.order) : 999;
+        const orderB = Number.isFinite(Number(b.order)) ? Number(b.order) : 999;
+        const diff = (orderA - orderB) * sign;
+        if (diff !== 0) return diff;
+      }
+      return parseUpdatedTimestamp(b.updated) - parseUpdatedTimestamp(a.updated);
+    });
+  }
+
+  sortKeySelect.addEventListener('change', () => {
+    sortConfig.key = sortKeySelect.value;
+    saveSortConfig(sortConfig);
+    syncSortControlsUI();
+    renderGrid();
+  });
+
+  sortDirBtn.addEventListener('click', () => {
+    sortConfig.dir = sortConfig.dir === 'asc' ? 'desc' : 'asc';
+    saveSortConfig(sortConfig);
+    syncSortControlsUI();
+    renderGrid();
+  });
 
   function updateCardLayoutMetrics() {
     const viewportHeight = window.visualViewport
@@ -1279,6 +1360,7 @@
   }
 
   window.addEventListener('DOMContentLoaded', () => {
+    syncSortControlsUI();
     applyBackgroundConfig(getBgConfig());
     syncConfigButtonAppearance();
     updateCardLayoutMetrics();
@@ -1350,14 +1432,15 @@
       return true;
     });
 
-    countText.textContent = `${filtered.length}件`;
+    const sorted = sortItemsForDisplay(filtered);
+    countText.textContent = `${sorted.length}件`;
 
-    if (filtered.length === 0) {
+    if (sorted.length === 0) {
       grid.innerHTML = '<div class="loader" style="grid-column: 1 / -1;">表示対象のファイルがありません。</div>';
       return;
     }
 
-    filtered.forEach(item => {
+    sorted.forEach(item => {
       const displayTitle = getDisplayTitle(item);
       const freshThumb = getFreshThumbUrl(item);
       const card = document.createElement('div');
