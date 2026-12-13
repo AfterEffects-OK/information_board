@@ -443,6 +443,27 @@
     return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
   }
 
+  function parseSingleWeekdayToken(token) {
+    const cleaned = String(token || '')
+      .trim()
+      .replace(/曜日$/u, '')
+      .replace(/曜$/u, '')
+      .toLowerCase();
+    if (!cleaned) return NaN;
+
+    const map = {
+      '0': 0, '日': 0, 'sun': 0, 'sunday': 0,
+      '1': 1, '月': 1, 'mon': 1, 'monday': 1,
+      '2': 2, '火': 2, 'tue': 2, 'tues': 2, 'tuesday': 2,
+      '3': 3, '水': 3, 'wed': 3, 'wednesday': 3,
+      '4': 4, '木': 4, 'thu': 4, 'thur': 4, 'thurs': 4, 'thursday': 4,
+      '5': 5, '金': 5, 'fri': 5, 'friday': 5,
+      '6': 6, '土': 6, 'sat': 6, 'saturday': 6
+    };
+
+    return cleaned in map ? map[cleaned] : NaN;
+  }
+
   function normalizeDaysOfWeek(rawDays) {
     let arr = [];
     if (Array.isArray(rawDays)) {
@@ -457,18 +478,12 @@
           arr = [];
         }
       } else {
-        const labelToNum = { '日': 0, '月': 1, '火': 2, '水': 3, '木': 4, '金': 5, '土': 6 };
-        arr = trimmed.split(/[,\s/、]+/).map(part => {
-          const p = part.trim();
-          if (p in labelToNum) return labelToNum[p];
-          const n = Number(p);
-          return Number.isInteger(n) ? n : NaN;
-        });
+        arr = trimmed.split(/[,、\s/]+/);
       }
     }
     const validSet = new Set(
       arr
-        .map(n => Number(n))
+        .map(n => parseSingleWeekdayToken(n))
         .filter(n => Number.isInteger(n) && n >= 0 && n <= 6)
     );
     return Array.from(validSet).sort((a, b) => a - b);
