@@ -85,13 +85,14 @@
     color: var(--muted);
     cursor: pointer;
   }
-  input[type="text"], input[type="number"] {
+  input[type="text"], input[type="number"], input[type="datetime-local"] {
     background: var(--bg);
     color: var(--text);
     border: 1px solid var(--border);
     padding: 6px 8px;
     border-radius: 5px;
-    font-size: 13px;
+    font-size: 12px;
+    color-scheme: dark;
   }
   input[type="file"] {
     font-size: 12px;
@@ -193,7 +194,7 @@
     overflow-x: auto;
   }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+  th, td { padding: 10px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
   th { background: var(--surface-2); color: var(--muted); font-size: 12px; position: sticky; top: 0; z-index: 2; }
   tr:hover { background: rgba(255,255,255,0.02); }
   tr.dragging {
@@ -229,6 +230,69 @@
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
   .orig-name { font-size: 12px; color: var(--muted); word-break: break-all; }
   .loader { text-align: center; padding: 36px; color: var(--muted); }
+
+  .schedule-box {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 215px;
+  }
+  .dt-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .dt-row span.dt-lbl {
+    width: 24px;
+    flex-shrink: 0;
+  }
+  .dt-clear-btn {
+    padding: 2px 5px;
+    font-size: 10px;
+    line-height: 1.2;
+    border-radius: 4px;
+  }
+  .dow-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    align-items: center;
+  }
+  .dow-btn {
+    padding: 2px 6px;
+    font-size: 11px;
+    line-height: 1.25;
+    border-radius: 4px;
+    background: var(--bg);
+    color: var(--muted);
+    border: 1px solid var(--border);
+  }
+  .dow-btn.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .dow-all-btn {
+    padding: 2px 6px;
+    font-size: 10px;
+    line-height: 1.25;
+    border-radius: 4px;
+    color: var(--muted);
+  }
+  .sched-badge {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+    width: fit-content;
+  }
+  .sched-active { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+  .sched-pending { background: rgba(59, 130, 246, 0.18); color: #93c5fd; }
+  .sched-expired { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+  .sched-weekday { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
 </style>
 </head>
 <body>
@@ -320,15 +384,16 @@
     <thead>
       <tr>
         <th style="width:44px;" title="ドラッグして表示順を入れ替え">移動</th>
-        <th style="width:60px;">表示</th>
+        <th style="width:54px;">表示</th>
         <th style="width:56px;">表紙</th>
-        <th style="width:120px;">管理ID</th>
-        <th style="width:85px;">表示順</th>
-        <th style="width:220px;">タイトル（表示名）</th>
+        <th style="width:110px;">管理ID</th>
+        <th style="width:80px;">表示順</th>
+        <th style="width:200px;">タイトル（表示名）</th>
+        <th style="width:240px;">表示期間・曜日（未指定＝常時）</th>
         <th>元ファイル名（変更不可）</th>
-        <th style="width:150px;">カテゴリ/タグ</th>
-        <th style="width:190px;">メモ</th>
-        <th style="width:130px;">更新日時</th>
+        <th style="width:140px;">カテゴリ/タグ</th>
+        <th style="width:170px;">メモ</th>
+        <th style="width:125px;">更新日時</th>
       </tr>
     </thead>
     <tbody id="tbody"></tbody>
@@ -339,6 +404,7 @@
   const STORAGE_URL_KEY = 'a4_gallery_api_url';
   const STORAGE_TOKEN_KEY = 'a4_gallery_api_token';
   const STORAGE_SOUND_MUTED_KEY = 'a4_gallery_upload_sound_muted';
+  const DOW_LABELS = ['日', '月', '火', '水', '木', '金', '土'];
 
   function stripExtension(fileName) {
     const s = String(fileName || '').trim();
@@ -352,14 +418,85 @@
     return stripExtension((row && row.name) || '');
   }
 
-  function parseUpdatedTimestamp(updatedStr) {
-    const raw = String(updatedStr || '').trim();
-    if (!raw) return 0;
+  function parseDateTimeValue(val) {
+    if (!val) return null;
+    if (val instanceof Date) {
+      return Number.isNaN(val.getTime()) ? null : val;
+    }
+    const raw = String(val).trim();
+    if (!raw) return null;
     const normalized = raw.replace(/\//g, '-').replace(' ', 'T');
-    const parsed = Date.parse(normalized);
-    if (!Number.isNaN(parsed)) return parsed;
-    const fallback = Date.parse(raw);
-    return Number.isNaN(fallback) ? 0 : fallback;
+    const d = new Date(normalized);
+    if (!Number.isNaN(d.getTime())) return d;
+    const fallback = new Date(raw);
+    return Number.isNaN(fallback.getTime()) ? null : fallback;
+  }
+
+  function toDatetimeLocalInputValue(val) {
+    const d = parseDateTimeValue(val);
+    if (!d) return '';
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const min = String(d.getMinutes()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
+  }
+
+  function normalizeDaysOfWeek(rawDays) {
+    let arr = [];
+    if (Array.isArray(rawDays)) {
+      arr = rawDays;
+    } else if (typeof rawDays === 'string' && rawDays.trim()) {
+      const trimmed = rawDays.trim();
+      if (trimmed.startsWith('[')) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (Array.isArray(parsed)) arr = parsed;
+        } catch {
+          arr = [];
+        }
+      } else {
+        const labelToNum = { '日': 0, '月': 1, '火': 2, '水': 3, '木': 4, '金': 5, '土': 6 };
+        arr = trimmed.split(/[,\s/、]+/).map(part => {
+          const p = part.trim();
+          if (p in labelToNum) return labelToNum[p];
+          const n = Number(p);
+          return Number.isInteger(n) ? n : NaN;
+        });
+      }
+    }
+    const validSet = new Set(
+      arr
+        .map(n => Number(n))
+        .filter(n => Number.isInteger(n) && n >= 0 && n <= 6)
+    );
+    return Array.from(validSet).sort((a, b) => a - b);
+  }
+
+  function getScheduleStatus(row, nowDate = new Date()) {
+    const startD = parseDateTimeValue(row.startAt);
+    const endD = parseDateTimeValue(row.endAt);
+    const days = normalizeDaysOfWeek(row.daysOfWeek);
+
+    if (startD && nowDate < startD) {
+      return { cls: 'sched-pending', text: '開始前' };
+    }
+    if (endD && nowDate > endD) {
+      return { cls: 'sched-expired', text: '終了' };
+    }
+    if (days.length > 0 && !days.includes(nowDate.getDay())) {
+      return { cls: 'sched-weekday', text: '対象曜日外' };
+    }
+    if (startD || endD || days.length > 0) {
+      return { cls: 'sched-active', text: '条件一致中' };
+    }
+    return { cls: 'sched-active', text: '常時対象' };
+  }
+
+  function parseUpdatedTimestamp(updatedStr) {
+    const d = parseDateTimeValue(updatedStr);
+    return d ? d.getTime() : 0;
   }
 
   function sortRowsByUpdatedDesc(rows) {
@@ -645,7 +782,10 @@
       const res = await apiGet({ action: 'admin_list' });
       const normalized = (res.files || []).map(r => ({
         ...r,
-        title: getRowTitle(r)
+        title: getRowTitle(r),
+        startAt: toDatetimeLocalInputValue(r.startAt ?? r.start_at ?? r.displayStart ?? ''),
+        endAt: toDatetimeLocalInputValue(r.endAt ?? r.end_at ?? r.displayEnd ?? ''),
+        daysOfWeek: normalizeDaysOfWeek(r.daysOfWeek ?? r.days_of_week ?? r.weekdays ?? [])
       }));
       rowsData = sortRowsByUpdatedDesc(normalized);
       loading.style.display = 'none';
@@ -672,16 +812,25 @@
   function renderTable() {
     const kw = filterInput.value.trim().toLowerCase();
     const isFiltering = Boolean(kw);
+    const nowDate = new Date();
     tbody.innerHTML = '';
 
     rowsData.forEach((row, idx) => {
       const displayTitle = getRowTitle(row);
       const defaultTitle = stripExtension(row.name);
+      const activeDays = normalizeDaysOfWeek(row.daysOfWeek);
+      row.daysOfWeek = activeDays;
 
       if (isFiltering) {
         const hay = `${row.manageId} ${displayTitle} ${row.name} ${row.category} ${row.memo}`.toLowerCase();
         if (!hay.includes(kw)) return;
       }
+
+      const schedStatus = getScheduleStatus(row, nowDate);
+      const dowButtonsHtml = DOW_LABELS.map((lbl, dIdx) => {
+        const isSel = activeDays.includes(dIdx);
+        return `<button type="button" class="dow-btn ${isSel ? 'active' : ''}" data-idx="${idx}" data-dow="${dIdx}" title="${lbl}曜日に表示">${lbl}</button>`;
+      }).join('');
 
       const tr = document.createElement('tr');
       tr.dataset.idx = String(idx);
@@ -694,31 +843,49 @@
         <td><input type="checkbox" ${row.visible ? 'checked' : ''} data-idx="${idx}" data-field="visible" style="width:18px;height:18px;cursor:pointer;"></td>
         <td>${row.thumbUrl ? `<img class="thumb" src="${row.thumbUrl}" loading="lazy">` : '-'}</td>
         <td class="mono">${row.manageId}</td>
-        <td><input type="number" value="${row.order}" data-idx="${idx}" data-field="order" style="width:70px;"></td>
-        <td><input type="text" value="${escapeAttr(displayTitle)}" placeholder="${escapeAttr(defaultTitle)}" data-idx="${idx}" data-field="title" style="width:100%;min-width:170px;"></td>
+        <td><input type="number" value="${row.order}" data-idx="${idx}" data-field="order" style="width:66px;"></td>
+        <td><input type="text" value="${escapeAttr(displayTitle)}" placeholder="${escapeAttr(defaultTitle)}" data-idx="${idx}" data-field="title" style="width:100%;min-width:155px;"></td>
+        <td>
+          <div class="schedule-box">
+            <div class="dt-row">
+              <span class="dt-lbl">開始</span>
+              <input type="datetime-local" value="${escapeAttr(row.startAt)}" data-idx="${idx}" data-field="startAt">
+              <button type="button" class="dt-clear-btn" data-idx="${idx}" data-clear="startAt" title="開始日時をクリア">✕</button>
+            </div>
+            <div class="dt-row">
+              <span class="dt-lbl">終了</span>
+              <input type="datetime-local" value="${escapeAttr(row.endAt)}" data-idx="${idx}" data-field="endAt">
+              <button type="button" class="dt-clear-btn" data-idx="${idx}" data-clear="endAt" title="終了日時をクリア">✕</button>
+            </div>
+            <div class="dow-group">
+              ${dowButtonsHtml}
+              <button type="button" class="dow-all-btn" data-idx="${idx}" data-dow-all="true" title="曜日指定を解除（全曜日表示）">全曜</button>
+            </div>
+            <span class="sched-badge ${schedStatus.cls}">${schedStatus.text}</span>
+          </div>
+        </td>
         <td class="orig-name" title="元のファイル名（変更されません）: ${escapeAttr(row.name)}">${escapeHtml(row.name)}</td>
-        <td><input type="text" value="${escapeAttr(row.category)}" data-idx="${idx}" data-field="category" style="width:135px;"></td>
-        <td><input type="text" value="${escapeAttr(row.memo)}" data-idx="${idx}" data-field="memo" style="width:175px;"></td>
+        <td><input type="text" value="${escapeAttr(row.category)}" data-idx="${idx}" data-field="category" style="width:125px;"></td>
+        <td><input type="text" value="${escapeAttr(row.memo)}" data-idx="${idx}" data-field="memo" style="width:155px;"></td>
         <td style="font-size:12px;color:var(--muted);">${escapeHtml(row.updated)}</td>
       `;
 
-      // 入力要素上では行ドラッグを無効化し、テキスト選択・数値入力を快適にする
-      tr.querySelectorAll('input').forEach(inp => {
-        inp.addEventListener('mousedown', e => {
+      tr.querySelectorAll('input, button').forEach(ctrl => {
+        ctrl.addEventListener('mousedown', e => {
           e.stopPropagation();
           tr.draggable = false;
         });
-        inp.addEventListener('mouseup', () => {
+        ctrl.addEventListener('mouseup', () => {
           if (!isFiltering) tr.draggable = true;
         });
-        inp.addEventListener('blur', () => {
+        ctrl.addEventListener('blur', () => {
           if (!isFiltering) tr.draggable = true;
         });
       });
 
       if (!isFiltering) {
         tr.addEventListener('dragstart', e => {
-          if (e.target && e.target.tagName === 'INPUT') {
+          if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON')) {
             e.preventDefault();
             return;
           }
@@ -803,6 +970,35 @@
       el.addEventListener('change', handler);
       if (el.type === 'text' || el.type === 'number') el.addEventListener('input', handler);
     });
+
+    tbody.querySelectorAll('.dt-clear-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const i = Number(btn.dataset.idx);
+        const field = btn.dataset.clear;
+        rowsData[i][field] = '';
+        renderTable();
+      });
+    });
+
+    tbody.querySelectorAll('.dow-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const i = Number(btn.dataset.idx);
+        const dow = Number(btn.dataset.dow);
+        const cur = new Set(normalizeDaysOfWeek(rowsData[i].daysOfWeek));
+        if (cur.has(dow)) cur.delete(dow);
+        else cur.add(dow);
+        rowsData[i].daysOfWeek = Array.from(cur).sort((a, b) => a - b);
+        renderTable();
+      });
+    });
+
+    tbody.querySelectorAll('.dow-all-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const i = Number(btn.dataset.idx);
+        rowsData[i].daysOfWeek = [];
+        renderTable();
+      });
+    });
   }
 
   function escapeAttr(str) {
@@ -830,6 +1026,9 @@
         title: String(r.title || '').trim() || stripExtension(r.name),
         category: String(r.category || '').trim() || '未分類',
         memo: String(r.memo || '').trim(),
+        startAt: String(r.startAt || '').trim(),
+        endAt: String(r.endAt || '').trim(),
+        daysOfWeek: normalizeDaysOfWeek(r.daysOfWeek),
         status: r.status,
         selected: Boolean(r.selected)
       }));
