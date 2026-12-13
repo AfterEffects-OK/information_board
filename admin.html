@@ -198,6 +198,7 @@
   tr:hover { background: rgba(255,255,255,0.02); }
   .thumb { width: 42px; height: 58px; object-fit: contain; background: #fff; border-radius: 3px; display: block; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .orig-name { font-size: 12px; color: var(--muted); word-break: break-all; }
   .loader { text-align: center; padding: 36px; color: var(--muted); }
 </style>
 </head>
@@ -222,7 +223,7 @@
 
 <div class="toolbar">
   <div class="toolbar-group">
-    <input type="text" id="filterInput" placeholder="管理ID・ファイル名・カテゴリで絞り込み..." style="width: 240px;">
+    <input type="text" id="filterInput" placeholder="管理ID・タイトル・ファイル名・カテゴリで絞り込み..." style="width: 270px;">
     <button type="button" id="initSchemaBtn">🛠 シート・列初期化</button>
     <button type="button" id="syncBtn">🔄 ドライブ同期</button>
     <button type="button" id="idFillBtn">🆔 未採番ID付与</button>
@@ -292,7 +293,8 @@
         <th style="width:56px;">表紙</th>
         <th style="width:120px;">管理ID</th>
         <th style="width:85px;">表示順</th>
-        <th>ファイル名</th>
+        <th style="width:220px;">タイトル（表示名）</th>
+        <th>元ファイル名（変更不可）</th>
         <th style="width:150px;">カテゴリ/タグ</th>
         <th style="width:190px;">メモ</th>
         <th style="width:130px;">更新日時</th>
@@ -306,6 +308,18 @@
   const STORAGE_URL_KEY = 'a4_gallery_api_url';
   const STORAGE_TOKEN_KEY = 'a4_gallery_api_token';
   const STORAGE_SOUND_MUTED_KEY = 'a4_gallery_upload_sound_muted';
+
+  function stripExtension(fileName) {
+    const s = String(fileName || '').trim();
+    if (!s) return '';
+    return s.replace(/\.[^/.]+$/, '');
+  }
+
+  function getRowTitle(row) {
+    const t = String((row && row.title) || '').trim();
+    if (t) return t;
+    return stripExtension((row && row.name) || '');
+  }
 
   function getApiConfig() {
     return {
@@ -568,7 +582,10 @@
 
     try {
       const res = await apiGet({ action: 'admin_list' });
-      rowsData = res.files || [];
+      rowsData = (res.files || []).map(r => ({
+        ...r,
+        title: getRowTitle(r)
+      }));
       loading.style.display = 'none';
       tableWrap.style.display = 'block';
       renderTable();
@@ -583,8 +600,11 @@
     tbody.innerHTML = '';
 
     rowsData.forEach((row, idx) => {
+      const displayTitle = getRowTitle(row);
+      const defaultTitle = stripExtension(row.name);
+
       if (kw) {
-        const hay = `${row.manageId} ${row.name} ${row.category} ${row.memo}`.toLowerCase();
+        const hay = `${row.manageId} ${displayTitle} ${row.name} ${row.category} ${row.memo}`.toLowerCase();
         if (!hay.includes(kw)) return;
       }
 
@@ -594,7 +614,8 @@
         <td>${row.thumbUrl ? `<img class="thumb" src="${row.thumbUrl}" loading="lazy">` : '-'}</td>
         <td class="mono">${row.manageId}</td>
         <td><input type="number" value="${row.order}" data-idx="${idx}" data-field="order" style="width:70px;"></td>
-        <td title="${escapeAttr(row.name)}">${escapeHtml(row.name)}</td>
+        <td><input type="text" value="${escapeAttr(displayTitle)}" placeholder="${escapeAttr(defaultTitle)}" data-idx="${idx}" data-field="title" style="width:100%;min-width:170px;"></td>
+        <td class="orig-name" title="元のファイル名（変更されません）: ${escapeAttr(row.name)}">${escapeHtml(row.name)}</td>
         <td><input type="text" value="${escapeAttr(row.category)}" data-idx="${idx}" data-field="category" style="width:135px;"></td>
         <td><input type="text" value="${escapeAttr(row.memo)}" data-idx="${idx}" data-field="memo" style="width:175px;"></td>
         <td style="font-size:12px;color:var(--muted);">${escapeHtml(row.updated)}</td>
@@ -632,8 +653,20 @@
   document.getElementById('saveBtn').onclick = async () => {
     msgArea.textContent = '保存中...';
     try {
-      const res = await apiPost({ action: 'save_admin', rows: rowsData });
+      const payloadRows = rowsData.map(r => ({
+        manageId: r.manageId,
+        fileId: r.fileId,
+        visible: Boolean(r.visible),
+        order: Number(r.order) || 999,
+        title: String(r.title || '').trim() || stripExtension(r.name),
+        category: String(r.category || '').trim() || '未分類',
+        memo: String(r.memo || '').trim(),
+        status: r.status,
+        selected: Boolean(r.selected)
+      }));
+      const res = await apiPost({ action: 'save_admin', rows: payloadRows });
       msgArea.textContent = `${res.result.updatedCount}件の変更を保存しました。`;
+      await loadAdminData();
     } catch (err) {
       msgArea.textContent = '保存エラー: ' + err.message;
     }
@@ -942,10 +975,13 @@
             : `<span class="tag tag-keep">ステータス・メモ：維持</span>`)
         : `<span class="tag tag-keep">ステータス・メモ：初期値</span>`;
 
+      const titleLabel = item.title ? `タイトル: ${escapeHtml(item.title)}` : '';
+
       row.innerHTML = `
         ${actionBadge}
         ${metaBadge}
         <strong title="${escapeAttr(item.name)}">${escapeHtml(item.name)}</strong>
+        ${titleLabel ? `<span style="color:var(--text);">（${titleLabel}）</span>` : ''}
         <span class="mono" style="color:var(--muted);">管理ID: ${escapeHtml(item.manageId || '-')}</span>
       `;
       uploadResultList.appendChild(row);
@@ -1000,11 +1036,13 @@
         const entry = queue[i];
         const file = entry.file;
         const opts = entry.options;
+        const defaultTitle = stripExtension(file.name);
 
         if (cancelRequested) {
           nextFailedQueue.push(entry);
           results.push({
             name: file.name,
+            title: defaultTitle,
             manageId: '',
             overwritten: false,
             resetMeta: false,
@@ -1034,6 +1072,7 @@
             action: 'upload_file',
             file: {
               name: file.name,
+              title: defaultTitle,
               mimeType: file.type,
               base64: base64,
               category: opts.category,
@@ -1047,6 +1086,7 @@
           const r = res.result || {};
           results.push({
             name: file.name,
+            title: r.title || defaultTitle,
             manageId: r.manageId || '',
             overwritten: Boolean(r.overwritten),
             resetMeta: Boolean(r.resetMeta),
@@ -1056,6 +1096,7 @@
         } catch (err) {
           results.push({
             name: file.name,
+            title: defaultTitle,
             manageId: '',
             overwritten: false,
             resetMeta: false,
