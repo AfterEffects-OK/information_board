@@ -101,6 +101,11 @@
     font-size: 12px;
     color-scheme: dark;
   }
+  input.order-updated {
+    border-color: var(--accent);
+    background: rgba(59, 130, 246, 0.16);
+    transition: background-color 0.6s ease, border-color 0.6s ease;
+  }
   input[type="file"] {
     font-size: 12px;
     color: var(--muted);
@@ -607,10 +612,6 @@
   }
 
   function resolveRowIndexFromElement(el, fallbackIdx) {
-    const parsedIdx = Number(fallbackIdx);
-    if (Number.isInteger(parsedIdx) && parsedIdx >= 0 && rowsData[parsedIdx]) {
-      return parsedIdx;
-    }
     const rowId = String((el && el.dataset && el.dataset.rowId) || '');
     if (rowId) {
       const found = rowsData.findIndex(r => String(r.manageId || r.fileId || '') === rowId);
@@ -618,10 +619,19 @@
     }
     const tr = el && el.closest ? el.closest('tr') : null;
     if (tr) {
+      const trRowId = String(tr.dataset.rowId || '');
+      if (trRowId) {
+        const foundByTr = rowsData.findIndex(r => String(r.manageId || r.fileId || '') === trRowId);
+        if (foundByTr >= 0) return foundByTr;
+      }
       const trIdx = Number(tr.dataset.idx);
       if (Number.isInteger(trIdx) && trIdx >= 0 && rowsData[trIdx]) {
         return trIdx;
       }
+    }
+    const parsedIdx = Number(fallbackIdx);
+    if (Number.isInteger(parsedIdx) && parsedIdx >= 0 && rowsData[parsedIdx]) {
+      return parsedIdx;
     }
     return -1;
   }
@@ -809,8 +819,9 @@
   };
 
   let rowsData = [];
-  let draggedRowIndex = null;
+  let draggedRowId = null;
   let dragDropPosition = null;
+  let highlightedRowId = null;
 
   const tbody = document.getElementById('tbody');
   const loading = document.getElementById('loading');
@@ -824,6 +835,15 @@
   let autoSaveTimerId = null;
   let isSavingAdmin = false;
   let pendingSaveAfterCurrent = false;
+
+  function getRowUniqueKey(row, fallbackIdx = 0) {
+    return String((row && (row.manageId || row.fileId)) || `row-${fallbackIdx}`);
+  }
+
+  function findRowIndexByUniqueKey(key) {
+    if (!key) return -1;
+    return rowsData.findIndex((r, i) => getRowUniqueKey(r, i) === String(key));
+  }
 
   function isAutoSaveEnabled() {
     return Boolean(autoSaveToggle && autoSaveToggle.checked);
@@ -1192,6 +1212,26 @@
     });
   }
 
+  function applyRowDragReorder(fromKey, targetKey, position) {
+    const fromIdx = findRowIndexByUniqueKey(fromKey);
+    const targetIdx = findRowIndexByUniqueKey(targetKey);
+    if (fromIdx < 0 || targetIdx < 0 || fromIdx === targetIdx) return false;
+
+    const [movedItem] = rowsData.splice(fromIdx, 1);
+    let insertAt = targetIdx;
+    if (fromIdx < targetIdx) {
+      insertAt = position === 'top' ? targetIdx - 1 : targetIdx;
+    } else {
+      insertAt = position === 'top' ? targetIdx : targetIdx + 1;
+    }
+    insertAt = Math.max(0, Math.min(rowsData.length, insertAt));
+    rowsData.splice(insertAt, 0, movedItem);
+
+    reassignSequentialOrders(rowsData, 1);
+    highlightedRowId = getRowUniqueKey(movedItem, insertAt);
+    return true;
+  }
+
   function renderTable() {
     const kw = filterInput.value.trim().toLowerCase();
     const isFiltering = Boolean(kw);
@@ -1203,7 +1243,8 @@
       const defaultTitle = stripExtension(row.name);
       const activeDays = normalizeDaysOfWeek(row.daysOfWeek);
       row.daysOfWeek = activeDays;
-      const rowKey = String(row.manageId || row.fileId || idx);
+      const rowKey = getRowUniqueKey(row, idx);
+      const isHighlighted = highlightedRowId && highlightedRowId === rowKey;
 
       if (isFiltering) {
         const hay = `${row.manageId} ${displayTitle} ${row.name} ${row.category} ${row.memo}`.toLowerCase();
@@ -1234,7 +1275,7 @@
         </td>
         <td>${row.thumbUrl ? `<img class="thumb" src="${row.thumbUrl}" loading="lazy">` : '-'}</td>
         <td class="mono">${row.manageId}</td>
-        <td><input type="number" value="${row.order}" data-row-id="${escapeAttr(rowKey)}" data-idx="${idx}" data-field="order" style="width:66px;"></td>
+        <td><input type="number" class="${isHighlighted ? 'order-updated' : ''}" value="${row.order}" data-row-id="${escapeAttr(rowKey)}" data-idx="${idx}" data-field="order" style="width:66px;"></td>
         <td><input type="text" value="${escapeAttr(displayTitle)}" placeholder="${escapeAttr(defaultTitle)}" data-row-id="${escapeAttr(rowKey)}" data-idx="${idx}" data-field="title" style="width:100%;min-width:155px;"></td>
         <td>
           <div class="schedule-box">
@@ -1280,23 +1321,23 @@
             e.preventDefault();
             return;
           }
-          draggedRowIndex = idx;
+          draggedRowId = rowKey;
           dragDropPosition = null;
           tr.classList.add('dragging');
           if (e.dataTransfer) {
             e.dataTransfer.effectAllowed = 'move';
-            e.dataTransfer.setData('text/plain', String(idx));
+            e.dataTransfer.setData('text/plain', rowKey);
           }
         });
 
         tr.addEventListener('dragover', e => {
-          if (draggedRowIndex === null) return;
+          if (!draggedRowId) return;
           e.preventDefault();
           if (e.dataTransfer) {
             e.dataTransfer.dropEffect = 'move';
           }
-          const targetIdx = Number(tr.dataset.idx);
-          if (Number.isNaN(targetIdx) || targetIdx === draggedRowIndex) {
+          const targetKey = String(tr.dataset.rowId || '');
+          if (!targetKey || targetKey === draggedRowId) {
             tr.classList.remove('drag-over-top', 'drag-over-bottom');
             return;
           }
@@ -1311,45 +1352,52 @@
         });
 
         tr.addEventListener('drop', e => {
-          if (draggedRowIndex === null) return;
+          const sourceKey = draggedRowId || (e.dataTransfer ? e.dataTransfer.getData('text/plain') : '');
+          if (!sourceKey) return;
           e.preventDefault();
           e.stopPropagation();
 
-          const fromIdx = draggedRowIndex;
-          const targetIdx = Number(tr.dataset.idx);
+          const targetKey = String(tr.dataset.rowId || '');
           const position = dragDropPosition || 'top';
 
           clearRowDragIndicators();
-          draggedRowIndex = null;
+          draggedRowId = null;
           dragDropPosition = null;
 
-          if (Number.isNaN(targetIdx) || fromIdx === targetIdx) return;
+          if (!targetKey || sourceKey === targetKey) return;
 
-          const [movedItem] = rowsData.splice(fromIdx, 1);
-          let insertAt = targetIdx;
-          if (fromIdx < targetIdx) {
-            insertAt = position === 'top' ? targetIdx - 1 : targetIdx;
-          } else {
-            insertAt = position === 'top' ? targetIdx : targetIdx + 1;
-          }
-          insertAt = Math.max(0, Math.min(rowsData.length, insertAt));
-          rowsData.splice(insertAt, 0, movedItem);
+          const moved = applyRowDragReorder(sourceKey, targetKey, position);
+          if (!moved) return;
 
-          reassignSequentialOrders(rowsData, 1);
           renderTable();
-          msgArea.textContent = '並び順を入れ替えました（自動保存待機中...）';
+          const movedIdx = findRowIndexByUniqueKey(highlightedRowId);
+          const movedTitle = movedIdx >= 0 ? getRowTitle(rowsData[movedIdx]) : '';
+          const movedOrder = movedIdx >= 0 ? rowsData[movedIdx].order : '';
+          msgArea.textContent = movedTitle
+            ? `「${movedTitle}」を表示順 ${movedOrder} に移動しました（自動保存待機中...）`
+            : '並び順と表示順を更新しました（自動保存待機中...）';
           scheduleAutoSave(500);
         });
 
         tr.addEventListener('dragend', () => {
           clearRowDragIndicators();
-          draggedRowIndex = null;
+          draggedRowId = null;
           dragDropPosition = null;
         });
       }
 
       tbody.appendChild(tr);
     });
+
+    if (highlightedRowId) {
+      const targetRowId = highlightedRowId;
+      highlightedRowId = null;
+      setTimeout(() => {
+        tbody.querySelectorAll(`input[data-field="order"][data-row-id="${CSS.escape(targetRowId)}"].order-updated`).forEach(inp => {
+          inp.classList.remove('order-updated');
+        });
+      }, 900);
+    }
 
     tbody.querySelectorAll('input').forEach(el => {
       const handler = evt => {
