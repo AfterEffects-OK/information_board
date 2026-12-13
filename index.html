@@ -312,17 +312,6 @@
     align-items: center;
     flex-shrink: 0;
   }
-  .modal-link {
-    background: var(--surface-2);
-    color: var(--text);
-    border: 1px solid var(--border);
-    text-decoration: none;
-    padding: 5px 10px;
-    border-radius: 6px;
-    font-size: 12px;
-    font-weight: 600;
-  }
-  .modal-link:hover { border-color: var(--accent); }
   .modal-body {
     flex: 1;
     min-height: 0;
@@ -427,7 +416,6 @@
       <div id="modalTitle" class="modal-title">プレビュー</div>
       <div class="modal-actions">
         <button type="button" id="modalFullscreenBtn" title="モーダル／ブラウザの全画面表示を切り替え">⛶ 全画面切替</button>
-        <a id="modalDriveLink" class="modal-link" href="#" target="_blank" rel="noopener noreferrer">Googleドライブで開く</a>
         <button type="button" id="modalCloseBtn">✕ 閉じる</button>
       </div>
     </div>
@@ -719,7 +707,6 @@
   const modalContainer = document.getElementById('modalContainer');
   const modalTitle = document.getElementById('modalTitle');
   const modalFullscreenBtn = document.getElementById('modalFullscreenBtn');
-  const modalDriveLink = document.getElementById('modalDriveLink');
   const modalBody = document.getElementById('modalBody');
   const modalCloseBtn = document.getElementById('modalCloseBtn');
 
@@ -937,9 +924,6 @@
   function openPreviewModal(item) {
     enteredFullscreenFromModal = false;
     modalTitle.textContent = item.name || 'プレビュー';
-    modalDriveLink.href = item.fileId
-      ? `https://drive.google.com/file/d/${encodeURIComponent(item.fileId)}/view`
-      : '#';
 
     modalBody.innerHTML = '';
     const stage = document.createElement('div');
