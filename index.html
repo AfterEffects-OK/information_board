@@ -1549,7 +1549,6 @@
             <span class="badge">${escapeHtml(item.category || '未分類')}</span>
             <span>${escapeHtml(item.updated || '')}</span>
           </div>
-          ${item.memo ? `<div class="card-memo" title="${escapeAttr(item.memo)}">${escapeHtml(item.memo)}</div>` : ''}
         </div>
       `;
       card.onclick = () => openPreviewModal(item);
@@ -1581,12 +1580,13 @@
 
     modalBody.appendChild(stage);
 
-    // if (item.memo) {
-    //   const memoBox = document.createElement('div');
-    //   memoBox.className = 'modal-memo';
-    //   memoBox.textContent = item.memo;
-    //   modalBody.appendChild(memoBox);
-    // }
+    const memoText = String(item.memo || '').trim();
+    if (memoText) {
+      const memoBox = document.createElement('div');
+      memoBox.className = 'modal-memo';
+      memoBox.textContent = memoText;
+      modalBody.appendChild(memoBox);
+    }
 
     document.body.style.overflow = 'hidden';
     modalBackdrop.classList.add('open');
