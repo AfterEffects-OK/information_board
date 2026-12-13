@@ -38,18 +38,6 @@
     gap: 8px;
     align-items: center;
   }
-  .nav-link {
-    display: inline-block;
-    background: var(--surface-2);
-    color: var(--text);
-    text-decoration: none;
-    border: 1px solid var(--border);
-    padding: 6px 12px;
-    border-radius: 6px;
-    font-size: 13px;
-    font-weight: 600;
-  }
-  .nav-link:hover { border-color: var(--accent); }
 
   .toolbar, .config-panel {
     background: var(--surface);
@@ -303,7 +291,6 @@
     <button type="button" id="pageFullscreenBtn" title="ブラウザの全画面表示を切り替え">⛶ 全画面</button>
     <button type="button" id="toggleConfigBtn">⚙ API設定ファイル</button>
     <button type="button" id="reloadBtn">🔄 再読込</button>
-    <a class="nav-link" href="./admin.html">🛠 管理ページへ</a>
   </div>
 </div>
 
@@ -347,7 +334,7 @@
   const STORAGE_URL_KEY = 'a4_gallery_api_url';
   const STORAGE_TOKEN_KEY = 'a4_gallery_api_token';
   const AUTO_REFRESH_INTERVAL_MS = 30000;
-  const A4_RATIO = 1.414; // 縦 / 横
+  const A4_RATIO = 1.414;
   const MIN_CARD_WIDTH = 120;
   const MAX_CARD_WIDTH = 420;
 
@@ -592,15 +579,12 @@
     const bottomPadding = 14;
     const gap = 12;
 
-    // グリッド表示領域の高さから2段分の1行あたりの高さを算出
     const availableHeight = Math.max(240, viewportHeight - gridTop - bottomPadding);
     const rowHeight = Math.max(110, Math.floor((availableHeight - gap) / 2));
 
-    // カード内のテキスト領域（タイトル・メタ・メモ＋上下パディング）を差し引いてサムネイル高さを確保
     const bodyReserve = 66;
     const thumbHeight = Math.max(70, rowHeight - bodyReserve);
 
-    // A4比率（縦:横 = 1.414:1）を基準にカード最小幅を算出
     const rawCardWidth = Math.round(thumbHeight / A4_RATIO);
     const clampedCardWidth = Math.max(MIN_CARD_WIDTH, Math.min(MAX_CARD_WIDTH, rawCardWidth));
 
