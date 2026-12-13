@@ -578,14 +578,77 @@
     return stripped || String((item && item.name) || '').trim() || '(名称なし)';
   }
 
-  function parseUpdatedTimestamp(updatedStr) {
-    const raw = String(updatedStr || '').trim();
-    if (!raw) return 0;
+  function parseDateTimeValue(val) {
+    if (!val) return null;
+    if (val instanceof Date) {
+      return Number.isNaN(val.getTime()) ? null : val;
+    }
+    const raw = String(val).trim();
+    if (!raw) return null;
     const normalized = raw.replace(/\//g, '-').replace(' ', 'T');
-    const parsed = Date.parse(normalized);
-    if (!Number.isNaN(parsed)) return parsed;
-    const fallback = Date.parse(raw);
-    return Number.isNaN(fallback) ? 0 : fallback;
+    const d = new Date(normalized);
+    if (!Number.isNaN(d.getTime())) return d;
+    const fallback = new Date(raw);
+    return Number.isNaN(fallback.getTime()) ? null : fallback;
+  }
+
+  function normalizeDaysOfWeek(rawDays) {
+    let arr = [];
+    if (Array.isArray(rawDays)) {
+      arr = rawDays;
+    } else if (typeof rawDays === 'string' && rawDays.trim()) {
+      const trimmed = rawDays.trim();
+      if (trimmed.startsWith('[')) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (Array.isArray(parsed)) arr = parsed;
+        } catch {
+          arr = [];
+        }
+      } else {
+        const labelToNum = { '日': 0, '月': 1, '火': 2, '水': 3, '木': 4, '金': 5, '土': 6 };
+        arr = trimmed.split(/[,\s/、]+/).map(part => {
+          const p = part.trim();
+          if (p in labelToNum) return labelToNum[p];
+          const n = Number(p);
+          return Number.isInteger(n) ? n : NaN;
+        });
+      }
+    }
+    const validSet = new Set(
+      arr
+        .map(n => Number(n))
+        .filter(n => Number.isInteger(n) && n >= 0 && n <= 6)
+    );
+    return Array.from(validSet).sort((a, b) => a - b);
+  }
+
+  function isItemVisibleNow(item, nowDate = new Date()) {
+    const startRaw = item.startAt ?? item.start_at ?? item.displayStart ?? '';
+    const endRaw = item.endAt ?? item.end_at ?? item.displayEnd ?? '';
+    const daysRaw = item.daysOfWeek ?? item.days_of_week ?? item.weekdays ?? [];
+
+    const startD = parseDateTimeValue(startRaw);
+    if (startD && nowDate < startD) {
+      return false;
+    }
+
+    const endD = parseDateTimeValue(endRaw);
+    if (endD && nowDate > endD) {
+      return false;
+    }
+
+    const days = normalizeDaysOfWeek(daysRaw);
+    if (days.length > 0 && !days.includes(nowDate.getDay())) {
+      return false;
+    }
+
+    return true;
+  }
+
+  function parseUpdatedTimestamp(updatedStr) {
+    const d = parseDateTimeValue(updatedStr);
+    return d ? d.getTime() : 0;
   }
 
   const DEFAULT_BG_CONFIG = {
@@ -1184,7 +1247,7 @@
   });
   updatePageFullscreenButton();
 
-  // --- 一覧描画・並び替え・画面内2段自動フィット・自動更新・検索・全画面プレビュー ---
+  // --- 一覧描画・並び替え・スケジュール判定・画面内2段自動フィット・自動更新・検索・全画面プレビュー ---
   let publicFiles = [];
   let selectedCategory = '';
   let sortConfig = getSortConfig();
@@ -1295,6 +1358,11 @@
     return `https://drive.google.com/thumbnail?id=${encodeURIComponent(item.fileId)}&sz=w2000&v=${v}`;
   }
 
+  function getActiveScheduledFiles() {
+    const nowDate = new Date();
+    return (publicFiles || []).filter(item => isItemVisibleNow(item, nowDate));
+  }
+
   async function loadPublicFiles(options = {}) {
     const { silent = false } = options;
     const cfg = getApiConfig();
@@ -1378,8 +1446,9 @@
   });
 
   function buildCategoryButtons() {
+    const activeFiles = getActiveScheduledFiles();
     const cats = Array.from(
-      new Set(publicFiles.map(f => String(f.category || '').trim()).filter(Boolean))
+      new Set(activeFiles.map(f => String(f.category || '').trim()).filter(Boolean))
     );
     if (selectedCategory && !cats.includes(selectedCategory)) {
       selectedCategory = '';
@@ -1417,9 +1486,13 @@
   function renderGrid() {
     updateCardLayoutMetrics();
     const kw = searchInput.value.trim().toLowerCase();
+    const nowDate = new Date();
     grid.innerHTML = '';
 
     const filtered = publicFiles.filter(item => {
+      if (!isItemVisibleNow(item, nowDate)) {
+        return false;
+      }
       if (selectedCategory && String(item.category || '').trim() !== selectedCategory) {
         return false;
       }
