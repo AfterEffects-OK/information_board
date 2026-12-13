@@ -61,7 +61,7 @@
     justify-content: space-between;
   }
   .config-panel { display: none; }
-  .config-panel.open { display: block; }
+  .config-panel.open { display: flex; flex-direction: column; gap: 10px; }
   .config-row {
     display: flex;
     flex-wrap: wrap;
@@ -75,6 +75,13 @@
     border-color: var(--accent);
     background: rgba(59, 130, 246, 0.12);
   }
+  .config-field {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted);
+  }
 
   .toolbar-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .opt-label {
@@ -85,7 +92,7 @@
     color: var(--muted);
     cursor: pointer;
   }
-  input[type="text"], input[type="number"], input[type="datetime-local"] {
+  input[type="text"], input[type="password"], input[type="number"], input[type="datetime-local"] {
     background: var(--bg);
     color: var(--text);
     border: 1px solid var(--border);
@@ -339,10 +346,27 @@
 </div>
 
 <div id="configPanel" class="config-panel">
+  <div class="config-row" style="flex-wrap: wrap;">
+    <label class="config-field">
+      <span>API URL:</span>
+      <input type="text" id="cfgApiUrlInput" placeholder="https://script.google.com/macros/s/.../exec" style="width: 260px;">
+    </label>
+    <label class="config-field">
+      <span>フォルダID:</span>
+      <input type="text" id="cfgFolderIdInput" placeholder="例: 16rreBxY1QcelUjVyhNT5n0_N8SvvZoeT" style="width: 230px;">
+    </label>
+    <label class="config-field">
+      <span>API_TOKEN:</span>
+      <input type="password" id="cfgApiTokenInput" placeholder="APIトークンを入力" style="width: 190px;">
+    </label>
+    <button type="button" id="cfgToggleTokenBtn" style="padding: 5px 9px; font-size: 12px;">👁 表示</button>
+    <button type="button" id="cfgManualSaveBtn" class="primary" style="padding: 5px 12px; font-size: 12px;">入力内容を保存</button>
+    <button type="button" id="cfgExportJsonBtn" style="padding: 5px 12px; font-size: 12px;">💾 設定JSONを出力</button>
+    <button type="button" id="cfgClearBtn" style="padding: 5px 10px; font-size: 12px;">保存情報を削除</button>
+  </div>
   <div class="config-row" id="configDropZone">
     <span style="font-size: 12px; color: var(--muted);">設定JSONファイルをインポート（選択またはドロップ）:</span>
     <input type="file" id="cfgFileInput" accept=".json,application/json">
-    <button type="button" id="cfgClearBtn">保存情報を削除</button>
     <span id="cfgStatus" style="font-size: 12px; color: var(--muted);"></span>
   </div>
 </div>
@@ -447,6 +471,7 @@
 
   const STORAGE_URL_KEY = 'a4_gallery_api_url';
   const STORAGE_TOKEN_KEY = 'a4_gallery_api_token';
+  const STORAGE_FOLDER_ID_KEY = 'a4_gallery_folder_id';
   const STORAGE_SOUND_MUTED_KEY = 'a4_gallery_upload_sound_muted';
   const STORAGE_AUTOSAVE_KEY = 'a4_gallery_admin_autosave';
   const AUTO_SAVE_DEBOUNCE_MS = 1500;
@@ -655,28 +680,34 @@
   function getApiConfig() {
     return {
       url: (localStorage.getItem(STORAGE_URL_KEY) || '').trim(),
-      token: (localStorage.getItem(STORAGE_TOKEN_KEY) || '').trim()
+      token: (localStorage.getItem(STORAGE_TOKEN_KEY) || '').trim(),
+      folderId: (localStorage.getItem(STORAGE_FOLDER_ID_KEY) || '').trim()
     };
   }
 
-  function saveApiConfig(url, token) {
+  function saveApiConfig(url, token, folderId = '') {
     localStorage.setItem(STORAGE_URL_KEY, (url || '').trim());
     localStorage.setItem(STORAGE_TOKEN_KEY, (token || '').trim());
+    localStorage.setItem(STORAGE_FOLDER_ID_KEY, (folderId || '').trim());
   }
 
   function clearApiConfig() {
     localStorage.removeItem(STORAGE_URL_KEY);
     localStorage.removeItem(STORAGE_TOKEN_KEY);
+    localStorage.removeItem(STORAGE_FOLDER_ID_KEY);
   }
 
   async function apiGet(params = {}) {
-    const { url: baseUrl, token } = getApiConfig();
+    const { url: baseUrl, token, folderId } = getApiConfig();
     if (!baseUrl || !token) {
-      throw new Error('API設定が未設定です。設定JSONファイルをインポートしてください。');
+      throw new Error('API設定が未設定です。API_TOKEN（とAPI URL）を入力して保存してください。');
     }
 
     const url = new URL(baseUrl);
     url.searchParams.set('token', token);
+    if (folderId) {
+      url.searchParams.set('folderId', folderId);
+    }
     Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
 
     const res = await fetch(url.toString(), { method: 'GET' });
@@ -686,15 +717,20 @@
   }
 
   async function apiPost(payload = {}) {
-    const { url: baseUrl, token } = getApiConfig();
+    const { url: baseUrl, token, folderId } = getApiConfig();
     if (!baseUrl || !token) {
-      throw new Error('API設定が未設定です。設定JSONファイルをインポートしてください。');
+      throw new Error('API設定が未設定です。API_TOKEN（とAPI URL）を入力して保存してください。');
+    }
+
+    const bodyObj = { token, ...payload };
+    if (folderId && !bodyObj.folderId) {
+      bodyObj.folderId = folderId;
     }
 
     const res = await fetch(baseUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ token, ...payload })
+      body: JSON.stringify(bodyObj)
     });
     const json = await res.json();
     if (!json.ok) throw new Error(json.error || 'API POST Error');
@@ -896,20 +932,72 @@
 
   const configPanel = document.getElementById('configPanel');
   const configDropZone = document.getElementById('configDropZone');
+  const cfgApiUrlInput = document.getElementById('cfgApiUrlInput');
+  const cfgFolderIdInput = document.getElementById('cfgFolderIdInput');
+  const cfgApiTokenInput = document.getElementById('cfgApiTokenInput');
+  const cfgToggleTokenBtn = document.getElementById('cfgToggleTokenBtn');
+  const cfgManualSaveBtn = document.getElementById('cfgManualSaveBtn');
+  const cfgExportJsonBtn = document.getElementById('cfgExportJsonBtn');
   const cfgFileInput = document.getElementById('cfgFileInput');
   const cfgClearBtn = document.getElementById('cfgClearBtn');
   const cfgStatus = document.getElementById('cfgStatus');
 
+  function syncConfigInputsFromStorage() {
+    const { url, token, folderId } = getApiConfig();
+    if (cfgApiUrlInput) cfgApiUrlInput.value = url;
+    if (cfgFolderIdInput) cfgFolderIdInput.value = folderId;
+    if (cfgApiTokenInput) cfgApiTokenInput.value = token;
+  }
+
   function updateConfigStatusDisplay(extraMessage = '') {
-    const { url, token } = getApiConfig();
+    const { url, token, folderId } = getApiConfig();
     if (!url || !token) {
-      cfgStatus.textContent = extraMessage || '未設定です。設定JSONファイルを選択してください。';
+      cfgStatus.textContent = extraMessage || '未設定です。フォルダIDとAPI_TOKENを入力して保存するか、JSONを選択してください。';
       return;
     }
-    const shortUrl = url.length > 46 ? `${url.slice(0, 28)}...${url.slice(-14)}` : url;
-    const baseText = `設定済（URL: ${shortUrl} / トークン: ****）`;
+    const shortUrl = url.length > 36 ? `${url.slice(0, 22)}...${url.slice(-10)}` : url;
+    const folderLabel = folderId || '未指定';
+    const baseText = `設定済（URL: ${shortUrl} / フォルダID: ${folderLabel} / トークン: 設定済）`;
     cfgStatus.textContent = extraMessage ? `${baseText} - ${extraMessage}` : baseText;
   }
+
+  /**
+   * 添付JSONと同じフォーマット（{ apiUrl, apiToken }）で設定JSONファイルをダウンロード出力する
+   */
+  function exportConfigJsonFile() {
+    const stored = getApiConfig();
+    const apiUrl = String((cfgApiUrlInput && cfgApiUrlInput.value) || stored.url || '').trim();
+    const apiToken = String((cfgApiTokenInput && cfgApiTokenInput.value) || stored.token || '').trim();
+
+    if (!apiUrl || !apiToken) {
+      updateConfigStatusDisplay('出力失敗: apiUrl と apiToken を入力または保存してください。');
+      return;
+    }
+
+    const exportPayload = {
+      apiUrl: apiUrl,
+      apiToken: apiToken
+    };
+
+    const jsonText = JSON.stringify(exportPayload, null, 2);
+    const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+    const downloadUrl = URL.createObjectURL(blob);
+    const now = new Date();
+    const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
+    const fileName = `a4-gallery-config-${stamp}.json`;
+
+    const link = document.createElement('a');
+    link.href = downloadUrl;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+
+    updateConfigStatusDisplay(`JSONファイルを出力しました（${fileName}）`);
+  }
+
+  cfgExportJsonBtn.onclick = exportConfigJsonFile;
 
   function parseConfigJsonText(rawText) {
     let parsed;
@@ -925,6 +1013,7 @@
 
     const url = String(parsed.apiUrl ?? parsed.url ?? '').trim();
     const token = String(parsed.apiToken ?? parsed.token ?? '').trim();
+    const folderId = String(parsed.folderId ?? parsed.folder_id ?? '').trim();
 
     if (!url || !token) {
       throw new Error('JSON内に apiUrl（または url）と apiToken（または token）が必要です。');
@@ -939,15 +1028,17 @@
       throw new Error('API URL の形式が正しくありません。');
     }
 
-    return { url, token };
+    return { url, token, folderId };
   }
 
   async function importConfigFile(file) {
     if (!file) return;
     try {
       const text = await file.text();
-      const { url, token } = parseConfigJsonText(text);
-      saveApiConfig(url, token);
+      const { url, token, folderId } = parseConfigJsonText(text);
+      const current = getApiConfig();
+      saveApiConfig(url, token, folderId || current.folderId);
+      syncConfigInputsFromStorage();
       updateConfigStatusDisplay('インポートして保存しました。読み込み中...');
       configPanel.classList.remove('open');
       await loadAdminData();
@@ -960,9 +1051,49 @@
   }
 
   function openConfigPanel(message = '') {
+    syncConfigInputsFromStorage();
     updateConfigStatusDisplay(message);
     configPanel.classList.add('open');
   }
+
+  cfgToggleTokenBtn.onclick = () => {
+    const isPassword = cfgApiTokenInput.type === 'password';
+    cfgApiTokenInput.type = isPassword ? 'text' : 'password';
+    cfgToggleTokenBtn.textContent = isPassword ? '🙈 隠す' : '👁 表示';
+  };
+
+  cfgManualSaveBtn.onclick = async () => {
+    const current = getApiConfig();
+    const url = (cfgApiUrlInput.value || current.url || '').trim();
+    const folderId = (cfgFolderIdInput.value || '').trim();
+    const token = (cfgApiTokenInput.value || '').trim();
+
+    if (!url) {
+      updateConfigStatusDisplay('API URL を入力してください（または設定JSONをインポートしてください）。');
+      return;
+    }
+    if (!token) {
+      updateConfigStatusDisplay('API_TOKEN を入力してください。');
+      return;
+    }
+
+    try {
+      const u = new URL(url);
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') {
+        throw new Error('invalid protocol');
+      }
+    } catch {
+      updateConfigStatusDisplay('API URL の形式が正しくありません。');
+      return;
+    }
+
+    saveApiConfig(url, token, folderId);
+    syncConfigInputsFromStorage();
+    updateConfigStatusDisplay('入力内容を保存しました。読み込み中...');
+    configPanel.classList.remove('open');
+    await loadAdminData();
+    updateConfigStatusDisplay('読み込み完了');
+  };
 
   document.getElementById('toggleConfigBtn').onclick = () => {
     if (configPanel.classList.contains('open')) {
@@ -1001,15 +1132,19 @@
     cancelScheduledAutoSave();
     clearApiConfig();
     cfgFileInput.value = '';
+    syncConfigInputsFromStorage();
     updateConfigStatusDisplay('保存情報を削除しました。');
     rowsData = [];
     tbody.innerHTML = '';
     tableWrap.style.display = 'none';
     loading.style.display = 'block';
-    loading.textContent = 'API設定が未設定です。設定JSONファイルをインポートしてください。';
+    loading.textContent = 'API設定が未設定です。フォルダIDとAPI_TOKENを入力して保存してください。';
   };
 
-  window.addEventListener('DOMContentLoaded', loadAdminData);
+  window.addEventListener('DOMContentLoaded', () => {
+    syncConfigInputsFromStorage();
+    loadAdminData();
+  });
 
   async function loadAdminData() {
     cancelScheduledAutoSave();
@@ -1017,8 +1152,8 @@
     if (!cfg.url || !cfg.token) {
       tableWrap.style.display = 'none';
       loading.style.display = 'block';
-      loading.textContent = 'API設定が未設定です。設定JSONファイルをインポートしてください。';
-      openConfigPanel('設定JSONファイルをインポートしてください。');
+      loading.textContent = 'API設定が未設定です。フォルダIDとAPI_TOKENを入力して保存してください。';
+      openConfigPanel('フォルダIDとAPI_TOKENを入力して「入力内容を保存」を押してください。');
       return;
     }
 
