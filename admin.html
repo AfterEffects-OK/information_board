@@ -231,6 +231,38 @@
   .orig-name { font-size: 12px; color: var(--muted); word-break: break-all; }
   .loader { text-align: center; padding: 36px; color: var(--muted); }
 
+  .live-status-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+  .live-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .live-on {
+    background: rgba(16, 185, 129, 0.18);
+    color: #6ee7b7;
+    border: 1px solid rgba(16, 185, 129, 0.4);
+  }
+  .live-waiting {
+    background: rgba(245, 158, 11, 0.18);
+    color: #fcd34d;
+    border: 1px solid rgba(245, 158, 11, 0.4);
+  }
+  .live-off {
+    background: rgba(156, 163, 175, 0.14);
+    color: #9ca3af;
+    border: 1px solid rgba(156, 163, 175, 0.25);
+  }
+
   .schedule-box {
     display: flex;
     flex-direction: column;
@@ -385,7 +417,7 @@
     <thead>
       <tr>
         <th style="width:44px;" title="ドラッグして表示順を入れ替え">移動</th>
-        <th style="width:54px;">表示</th>
+        <th style="width:94px;text-align:center;">表示 / 状態</th>
         <th style="width:56px;">表紙</th>
         <th style="width:110px;">管理ID</th>
         <th style="width:80px;">表示順</th>
@@ -402,7 +434,6 @@
 </div>
 
 <script>
-  // ブラウザ拡張機能由来の未処理メッセージチャンネル拒否ノイズを抑制
   window.addEventListener('unhandledrejection', event => {
     const reason = event && event.reason;
     const msg = String((reason && reason.message) || reason || '');
@@ -508,18 +539,41 @@
     const days = normalizeDaysOfWeek(row.daysOfWeek);
 
     if (startD && nowDate < startD) {
-      return { cls: 'sched-pending', text: '開始前' };
+      return { cls: 'sched-pending', text: '開始前', matchesNow: false };
     }
     if (endD && nowDate > endD) {
-      return { cls: 'sched-expired', text: '終了' };
+      return { cls: 'sched-expired', text: '終了', matchesNow: false };
     }
     if (days.length > 0 && !days.includes(nowDate.getDay())) {
-      return { cls: 'sched-weekday', text: '対象曜日外' };
+      return { cls: 'sched-weekday', text: '対象曜日外', matchesNow: false };
     }
     if (startD || endD || days.length > 0) {
-      return { cls: 'sched-active', text: '条件一致中' };
+      return { cls: 'sched-active', text: '条件一致中', matchesNow: true };
     }
-    return { cls: 'sched-active', text: '常時対象' };
+    return { cls: 'sched-active', text: '常時対象', matchesNow: true };
+  }
+
+  function getLiveDisplayStatus(row, nowDate = new Date()) {
+    const sched = getScheduleStatus(row, nowDate);
+    if (!row.visible) {
+      return {
+        cls: 'live-off',
+        text: '非表示',
+        title: '「表示」チェックがOFFのため公開一覧には表示されません'
+      };
+    }
+    if (!sched.matchesNow) {
+      return {
+        cls: 'live-waiting',
+        text: '表示待機中',
+        title: `「表示」はONですが、現在はスケジュール条件外（${sched.text}）のため公開一覧では非表示です`
+      };
+    }
+    return {
+      cls: 'live-on',
+      text: '表示中',
+      title: '現在、公開一覧（index.html）に表示される状態です'
+    };
   }
 
   function resolveRowIndexFromElement(el, fallbackIdx) {
@@ -555,11 +609,20 @@
       btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
     });
 
+    const nowDate = new Date();
     const badge = tr.querySelector('.sched-badge');
     if (badge) {
-      const st = getScheduleStatus(row, new Date());
+      const st = getScheduleStatus(row, nowDate);
       badge.className = `sched-badge ${st.cls}`;
       badge.textContent = st.text;
+    }
+
+    const liveBadge = tr.querySelector('.live-badge');
+    if (liveBadge) {
+      const liveSt = getLiveDisplayStatus(row, nowDate);
+      liveBadge.className = `live-badge ${liveSt.cls}`;
+      liveBadge.textContent = liveSt.text;
+      liveBadge.title = liveSt.title;
     }
   }
 
@@ -633,7 +696,6 @@
     return json;
   }
 
-  // --- 完了音（Web Audio API） ---
   const toggleSoundBtn = document.getElementById('toggleSoundBtn');
   let audioCtx = null;
   let isSoundMuted = localStorage.getItem(STORAGE_SOUND_MUTED_KEY) === 'true';
@@ -705,7 +767,6 @@
     }
   };
 
-  // --- 管理テーブル・ドラッグ並び替え・JSON設定インポート ---
   let rowsData = [];
   let draggedRowIndex = null;
   let dragDropPosition = null;
@@ -897,6 +958,7 @@
       }
 
       const schedStatus = getScheduleStatus(row, nowDate);
+      const liveStatus = getLiveDisplayStatus(row, nowDate);
       const dowButtonsHtml = DOW_LABELS.map((lbl, dIdx) => {
         const isSel = activeDays.includes(dIdx);
         return `<button type="button" class="dow-btn ${isSel ? 'active' : ''}" data-row-id="${escapeAttr(rowKey)}" data-idx="${idx}" data-dow="${dIdx}" aria-pressed="${isSel ? 'true' : 'false'}" title="${lbl}曜日に表示">${lbl}</button>`;
@@ -911,7 +973,12 @@
         <td style="text-align:center;">
           <span class="drag-handle" title="${isFiltering ? '絞り込み解除後にドラッグ並び替えできます' : 'ドラッグして表示順を入れ替え'}" style="${isFiltering ? 'opacity:0.35;cursor:not-allowed;' : ''}">⠿</span>
         </td>
-        <td><input type="checkbox" ${row.visible ? 'checked' : ''} data-row-id="${escapeAttr(rowKey)}" data-idx="${idx}" data-field="visible" style="width:18px;height:18px;cursor:pointer;"></td>
+        <td>
+          <div class="live-status-cell">
+            <input type="checkbox" ${row.visible ? 'checked' : ''} data-row-id="${escapeAttr(rowKey)}" data-idx="${idx}" data-field="visible" style="width:18px;height:18px;cursor:pointer;" title="公開一覧に表示する">
+            <span class="live-badge ${liveStatus.cls}" title="${escapeAttr(liveStatus.title)}">${escapeHtml(liveStatus.text)}</span>
+          </div>
+        </td>
         <td>${row.thumbUrl ? `<img class="thumb" src="${row.thumbUrl}" loading="lazy">` : '-'}</td>
         <td class="mono">${row.manageId}</td>
         <td><input type="number" value="${row.order}" data-row-id="${escapeAttr(rowKey)}" data-idx="${idx}" data-field="order" style="width:66px;"></td>
@@ -1039,7 +1106,7 @@
         else if (field === 'order') rowsData[i].order = Number(el.value) || 999;
         else rowsData[i][field] = el.value;
 
-        if (field === 'startAt' || field === 'endAt') {
+        if (field === 'visible' || field === 'startAt' || field === 'endAt') {
           const tr = el.closest('tr');
           refreshRowScheduleUi(tr, i);
         }
@@ -1167,7 +1234,6 @@
     }
   };
 
-  // --- ドロップ選択・アップロード・進捗・キャンセル・再試行・結果ログ ---
   const dropZone = document.getElementById('dropZone');
   const selectedFileCount = document.getElementById('selectedFileCount');
   const uploadFileInput = document.getElementById('uploadFileInput');
