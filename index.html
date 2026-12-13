@@ -280,6 +280,7 @@
 <div class="top-nav">
   <strong>A4 ギャラリー（公開一覧）</strong>
   <div class="nav-actions">
+    <button type="button" id="pageFullscreenBtn" title="ブラウザの全画面表示を切り替え">⛶ 全画面</button>
     <button type="button" id="toggleConfigBtn">⚙ API設定ファイル</button>
     <button type="button" id="reloadBtn">🔄 再読込</button>
     <a class="nav-link" href="./admin.html">🛠 管理ページへ</a>
@@ -313,7 +314,7 @@
     <div class="modal-header">
       <div id="modalTitle" class="modal-title">プレビュー</div>
       <div class="modal-actions">
-        <button type="button" id="modalFullscreenBtn" title="ブラウザの全画面表示を切り替え">⛶ 全画面切替</button>
+        <button type="button" id="modalFullscreenBtn" title="モーダル／ブラウザの全画面表示を切り替え">⛶ 全画面切替</button>
         <a id="modalDriveLink" class="modal-link" href="#" target="_blank" rel="noopener noreferrer">Googleドライブで開く</a>
         <button type="button" id="modalCloseBtn">✕ 閉じる</button>
       </div>
@@ -481,6 +482,53 @@
     loading.textContent = 'API設定が未設定です。設定JSONファイルをインポートしてください。';
     countText.textContent = '0件';
   };
+
+  // --- 全画面表示制御 ---
+  const pageFullscreenBtn = document.getElementById('pageFullscreenBtn');
+  let enteredFullscreenFromModal = false;
+
+  function isAnyFullscreen() {
+    return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+
+  function updatePageFullscreenButton() {
+    if (!pageFullscreenBtn) return;
+    const active = isAnyFullscreen();
+    pageFullscreenBtn.textContent = active ? '🗗 全画面終了' : '⛶ 全画面';
+    pageFullscreenBtn.classList.toggle('active', active);
+  }
+
+  async function toggleElementFullscreen(targetEl) {
+    if (isAnyFullscreen()) {
+      if (document.exitFullscreen) {
+        await document.exitFullscreen();
+      } else if (document.webkitExitFullscreen) {
+        document.webkitExitFullscreen();
+      }
+      return;
+    }
+
+    const el = targetEl || document.documentElement;
+    if (el.requestFullscreen) {
+      await el.requestFullscreen();
+    } else if (el.webkitRequestFullscreen) {
+      el.webkitRequestFullscreen();
+    }
+  }
+
+  if (pageFullscreenBtn) {
+    pageFullscreenBtn.onclick = async () => {
+      try {
+        await toggleElementFullscreen(document.documentElement);
+      } catch {
+        // 非対応・制限時は無視
+      }
+    };
+  }
+
+  document.addEventListener('fullscreenchange', updatePageFullscreenButton);
+  document.addEventListener('webkitfullscreenchange', updatePageFullscreenButton);
+  updatePageFullscreenButton();
 
   // --- 一覧描画・自動更新・検索・全画面プレビュー ---
   let publicFiles = [];
@@ -674,6 +722,7 @@
   }
 
   function openPreviewModal(item) {
+    enteredFullscreenFromModal = false;
     modalTitle.textContent = item.name || 'プレビュー';
     modalDriveLink.href = item.fileId
       ? `https://drive.google.com/file/d/${encodeURIComponent(item.fileId)}/view`
@@ -710,9 +759,14 @@
   }
 
   function closePreviewModal() {
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
+    if (enteredFullscreenFromModal && isAnyFullscreen()) {
+      if (document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      } else if (document.webkitExitFullscreen) {
+        document.webkitExitFullscreen();
+      }
     }
+    enteredFullscreenFromModal = false;
     modalBackdrop.classList.remove('open');
     modalBody.innerHTML = '';
     document.body.style.overflow = '';
@@ -720,10 +774,12 @@
 
   modalFullscreenBtn.onclick = async () => {
     try {
-      if (!document.fullscreenElement) {
-        await modalContainer.requestFullscreen();
+      if (!isAnyFullscreen()) {
+        enteredFullscreenFromModal = true;
+        await toggleElementFullscreen(modalContainer);
       } else {
-        await document.exitFullscreen();
+        enteredFullscreenFromModal = false;
+        await toggleElementFullscreen(document.documentElement);
       }
     } catch {
       // 非対応環境では画面内100vw/100vh全画面のまま継続
