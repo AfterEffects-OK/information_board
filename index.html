@@ -88,6 +88,7 @@
     gap: 12px;
     margin-bottom: 8px;
     flex-shrink: 0;
+    flex-wrap: wrap;
   }
 
   .top-nav > strong {
@@ -103,6 +104,90 @@
     display: flex;
     gap: 8px;
     align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .mode-switcher {
+    display: inline-flex;
+    align-items: center;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 2px;
+    gap: 2px;
+    backdrop-filter: blur(10px);
+  }
+
+  .mode-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--muted);
+    padding: 4px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    border-radius: 999px;
+    box-shadow: none;
+  }
+
+  .mode-btn:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text);
+    border-color: transparent;
+    transform: none;
+  }
+
+  .mode-btn.active {
+    background: linear-gradient(135deg, var(--accent), var(--accent-hover));
+    border-color: rgba(129, 140, 248, 0.55);
+    color: #fff;
+    box-shadow: 0 4px 12px -3px var(--accent-glow);
+  }
+
+  /* コンパクトモード */
+  body.mode-compact {
+    padding: 8px 12px 4px;
+  }
+  body.mode-compact .top-nav {
+    margin-bottom: 6px;
+  }
+  body.mode-compact .toolbar {
+    padding: 6px 10px;
+    margin-bottom: 8px;
+    gap: 6px;
+  }
+  body.mode-compact .card {
+    border-radius: 9px;
+  }
+  body.mode-compact .card-body {
+    padding: 5px 7px 6px;
+    gap: 2px;
+  }
+  body.mode-compact .card-title {
+    font-size: 11px;
+  }
+  body.mode-compact .card-meta {
+    font-size: 9.5px;
+  }
+  body.mode-compact .badge {
+    padding: 0 5px;
+    font-size: 9.5px;
+  }
+
+  /* サイネージモード */
+  body.mode-signage {
+    padding: 10px 14px 4px;
+  }
+  body.mode-signage .toolbar {
+    display: none;
+  }
+  body.mode-signage .card-meta {
+    display: none;
+  }
+  body.mode-signage .card-body {
+    padding: 7px 10px;
+  }
+  body.mode-signage .card-title {
+    font-size: 13px;
   }
 
   .toolbar {
@@ -304,17 +389,6 @@
     max-width: 60%;
   }
 
-  .card-memo {
-    font-size: 11px;
-    color: var(--muted);
-    line-height: 1.25;
-    display: -webkit-box;
-    -webkit-line-clamp: 1;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    word-break: break-word;
-  }
-
   .loader {
     text-align: center;
     padding: 40px;
@@ -442,13 +516,6 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-  }
-
-  .bg-option-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    align-items: center;
   }
 
   .bg-preset-btn {
@@ -597,6 +664,11 @@
 <div class="top-nav">
   <strong>A4 ギャラリー（公開一覧）</strong>
   <div class="nav-actions">
+    <div class="mode-switcher" id="modeSwitcher" role="group" aria-label="表示モード切り替え">
+      <button type="button" class="mode-btn active" data-mode="gallery" title="画面内に2段で収める標準ギャラリーモード">🖼 ギャラリー</button>
+      <button type="button" class="mode-btn" data-mode="compact" title="余白と文字を抑えた高密度表示モード">▤ コンパクト</button>
+      <button type="button" class="mode-btn" data-mode="signage" title="ツールバーを隠して大きく表示するサイネージモード（Mキーで切替）">📺 サイネージ</button>
+    </div>
     <button type="button" id="pageFullscreenBtn" title="ブラウザの全画面表示を切り替え">⛶ 全画面</button>
     <button type="button" id="reloadBtn">🔄 再読込</button>
   </div>
@@ -683,7 +755,7 @@
   </div>
 
   <div class="footer-bar">
-    <span class="footer-hint">カードをクリックで全画面プレビュー</span>
+    <span class="footer-hint">カードをクリックで全画面プレビュー ／ Mキーでモード切替</span>
     <div class="footer-controls">
       <button type="button" id="toggleBgBtn" class="stealth-config-btn" title="背景色・背景画像の設定">
         <span>🎨</span>
@@ -715,10 +787,56 @@
   const STORAGE_TOKEN_KEY = 'a4_gallery_api_token';
   const STORAGE_BG_KEY = 'a4_gallery_bg_config';
   const STORAGE_SORT_KEY = 'a4_gallery_public_sort';
+  const STORAGE_MODE_KEY = 'a4_gallery_view_mode';
   const AUTO_REFRESH_INTERVAL_MS = 30000;
   const A4_RATIO = 1.414;
   const MIN_CARD_WIDTH = 120;
   const MAX_CARD_WIDTH = 420;
+  const VIEW_MODES = ['gallery', 'compact', 'signage'];
+
+  function getSavedViewMode() {
+    try {
+      const m = String(localStorage.getItem(STORAGE_MODE_KEY) || '').trim();
+      return VIEW_MODES.includes(m) ? m : 'gallery';
+    } catch {
+      return 'gallery';
+    }
+  }
+
+  function saveViewMode(mode) {
+    try {
+      localStorage.setItem(STORAGE_MODE_KEY, mode);
+    } catch {
+      // 保存不可時は無視
+    }
+  }
+
+  let currentViewMode = getSavedViewMode();
+
+  function applyViewMode(mode) {
+    currentViewMode = VIEW_MODES.includes(mode) ? mode : 'gallery';
+    saveViewMode(currentViewMode);
+
+    document.body.classList.toggle('mode-compact', currentViewMode === 'compact');
+    document.body.classList.toggle('mode-signage', currentViewMode === 'signage');
+
+    document.querySelectorAll('#modeSwitcher .mode-btn').forEach(btn => {
+      const isActive = btn.dataset.mode === currentViewMode;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    });
+
+    updateCardLayoutMetrics();
+  }
+
+  document.querySelectorAll('#modeSwitcher .mode-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const targetMode = btn.dataset.mode;
+      if (targetMode) {
+        applyViewMode(targetMode);
+      }
+    });
+  });
 
   function stripExtension(fileName) {
     const s = String(fileName || '').trim();
@@ -1491,19 +1609,21 @@
       ? window.visualViewport.height
       : (window.innerHeight || document.documentElement.clientHeight || 800);
     const gridRect = grid.getBoundingClientRect();
-    const gridTop = gridRect.top > 0 ? gridRect.top : 104;
+    const fallbackTop = currentViewMode === 'signage' ? 54 : (currentViewMode === 'compact' ? 88 : 104);
+    const gridTop = gridRect.top > 0 ? gridRect.top : fallbackTop;
     const footerHeight = systemFooter ? systemFooter.offsetHeight : 22;
-    const bottomPadding = footerHeight + 6;
-    const gap = 10;
+    const bottomPadding = footerHeight + (currentViewMode === 'compact' ? 4 : 6);
+    const gap = currentViewMode === 'compact' ? 6 : (currentViewMode === 'signage' ? 12 : 10);
 
     const availableHeight = Math.max(240, viewportHeight - gridTop - bottomPadding);
     const rowHeight = Math.max(110, Math.floor((availableHeight - gap) / 2));
 
-    const bodyReserve = 62;
+    const bodyReserve = currentViewMode === 'compact' ? 44 : (currentViewMode === 'signage' ? 36 : 62);
     const thumbHeight = Math.max(70, rowHeight - bodyReserve);
 
     const rawCardWidth = Math.round(thumbHeight / A4_RATIO);
-    const clampedCardWidth = Math.max(MIN_CARD_WIDTH, Math.min(MAX_CARD_WIDTH, rawCardWidth));
+    const minW = currentViewMode === 'compact' ? 105 : MIN_CARD_WIDTH;
+    const clampedCardWidth = Math.max(minW, Math.min(MAX_CARD_WIDTH, rawCardWidth));
 
     document.documentElement.style.setProperty('--grid-gap', `${gap}px`);
     document.documentElement.style.setProperty('--thumb-height', `${thumbHeight}px`);
@@ -1607,7 +1727,7 @@
     syncSortControlsUI();
     applyBackgroundConfig(getBgConfig());
     syncConfigButtonAppearance();
-    updateCardLayoutMetrics();
+    applyViewMode(currentViewMode);
     loadPublicFiles({ silent: false });
     startAutoRefresh();
   });
@@ -1662,7 +1782,7 @@
 
   function renderGrid() {
     updateCardLayoutMetrics();
-    const kw = searchInput.value.trim().toLowerCase();
+    const kw = currentViewMode === 'signage' ? '' : searchInput.value.trim().toLowerCase();
     const nowDate = new Date();
     grid.innerHTML = '';
 
@@ -1670,7 +1790,7 @@
       if (!isItemVisibleNow(item, nowDate)) {
         return false;
       }
-      if (selectedCategory && String(item.category || '').trim() !== selectedCategory) {
+      if (currentViewMode !== 'signage' && selectedCategory && String(item.category || '').trim() !== selectedCategory) {
         return false;
       }
       if (kw) {
@@ -1780,6 +1900,13 @@
   window.addEventListener('keydown', e => {
     if (e.key === 'Escape' && modalBackdrop.classList.contains('open')) {
       closePreviewModal();
+      return;
+    }
+    const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
+    const isTyping = tag === 'input' || tag === 'select' || tag === 'textarea' || (e.target && e.target.isContentEditable);
+    if (!isTyping && !modalBackdrop.classList.contains('open') && (e.key === 'm' || e.key === 'M')) {
+      const nextIdx = (VIEW_MODES.indexOf(currentViewMode) + 1) % VIEW_MODES.length;
+      applyViewMode(VIEW_MODES[nextIdx]);
     }
   });
 
