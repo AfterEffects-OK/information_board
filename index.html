@@ -7,8 +7,13 @@
 <style>
   :root {
     --bg: #121212;
-    --surface: #1e1e1e;
-    --surface-2: #282828;
+    --bg-image: none;
+    --bg-size: cover;
+    --bg-position: center center;
+    --bg-repeat: no-repeat;
+    --bg-overlay: rgba(10, 10, 14, 0.45);
+    --surface: rgba(30, 30, 30, 0.9);
+    --surface-2: rgba(40, 40, 40, 0.92);
     --border: #333;
     --text: #f3f4f6;
     --muted: #9ca3af;
@@ -20,7 +25,12 @@
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
-    background: var(--bg);
+    background-color: var(--bg);
+    background-image: var(--bg-image);
+    background-size: var(--bg-size);
+    background-position: var(--bg-position);
+    background-repeat: var(--bg-repeat);
+    background-attachment: fixed;
     color: var(--text);
     font-family: system-ui, -apple-system, sans-serif;
     padding: 12px 16px 10px;
@@ -28,7 +38,21 @@
     min-height: 100dvh;
     display: flex;
     flex-direction: column;
+    position: relative;
   }
+  body.has-bg-image::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background: var(--bg-overlay);
+    pointer-events: none;
+    z-index: 0;
+  }
+  body > *:not(.modal-backdrop) {
+    position: relative;
+    z-index: 1;
+  }
+
   .top-nav {
     display: flex;
     justify-content: space-between;
@@ -55,23 +79,37 @@
     align-items: center;
     justify-content: space-between;
     flex-shrink: 0;
+    backdrop-filter: blur(8px);
   }
 
   .toolbar-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  input[type="text"] {
-    background: var(--bg);
+  input[type="text"], select {
+    background: rgba(18, 18, 18, 0.85);
     color: var(--text);
     border: 1px solid var(--border);
     padding: 6px 10px;
     border-radius: 5px;
     font-size: 13px;
   }
+  input[type="color"] {
+    width: 38px;
+    height: 30px;
+    padding: 2px;
+    background: rgba(18, 18, 18, 0.85);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  input[type="range"] {
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
   input[type="file"] {
     font-size: 12px;
     color: var(--muted);
     max-width: 240px;
   }
-  input:focus { outline: none; border-color: var(--accent); }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
 
   button {
     background: var(--surface-2);
@@ -108,6 +146,7 @@
     flex-direction: column;
     cursor: pointer;
     transition: transform 0.12s ease, border-color 0.12s ease;
+    backdrop-filter: blur(6px);
   }
   .card:hover { transform: translateY(-2px); border-color: var(--accent); }
   .thumb-wrap {
@@ -179,7 +218,7 @@
   .system-footer {
     margin-top: 14px;
     padding-top: 8px;
-    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -193,7 +232,12 @@
   }
   .footer-hint {
     font-size: 11px;
-    color: #6b7280;
+    color: #9ca3af;
+  }
+  .footer-controls {
+    display: flex;
+    gap: 8px;
+    align-items: center;
   }
   .stealth-config-btn {
     background: transparent;
@@ -203,7 +247,7 @@
     font-weight: 500;
     padding: 4px 8px;
     border-radius: 5px;
-    opacity: 0.55;
+    opacity: 0.6;
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -232,6 +276,7 @@
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 10px 14px;
+    backdrop-filter: blur(8px);
   }
   .config-panel.open { display: block; }
   .config-row {
@@ -253,6 +298,28 @@
     flex-wrap: wrap;
     gap: 8px;
     align-items: center;
+  }
+  .bg-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .bg-option-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .bg-preset-btn {
+    padding: 5px 10px;
+    font-size: 12px;
+  }
+  .bg-field-label {
+    font-size: 12px;
+    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
   .danger-ghost-btn {
     background: transparent;
@@ -388,6 +455,50 @@
 </div>
 
 <footer class="system-footer">
+  <div id="bgPanel" class="config-panel">
+    <div class="bg-section">
+      <div class="config-row">
+        <div class="config-left">
+          <span style="font-size: 12px; color: var(--muted);">プリセット:</span>
+          <button type="button" class="bg-preset-btn" data-preset="dark">既定ダーク</button>
+          <button type="button" class="bg-preset-btn" data-preset="slate">スレート</button>
+          <button type="button" class="bg-preset-btn" data-preset="navy">ミッドナイト</button>
+          <button type="button" class="bg-preset-btn" data-preset="forest">ディープフォレスト</button>
+          <label class="bg-field-label">
+            <span>単色:</span>
+            <input type="color" id="bgColorPicker" value="#121212">
+          </label>
+        </div>
+        <div class="config-right">
+          <button type="button" id="bgResetBtn" class="danger-ghost-btn" title="誤操作防止のため2回クリックで初期化します">背景を初期化</button>
+          <button type="button" id="bgCloseBtn" style="font-size: 12px; padding: 5px 10px;">閉じる</button>
+        </div>
+      </div>
+
+      <div class="config-row" id="bgImageDropZone">
+        <div class="config-left">
+          <span style="font-size: 12px; color: var(--muted);">背景画像（選択またはドロップ）:</span>
+          <input type="file" id="bgFileInput" accept="image/jpeg,image/png,image/webp,image/gif">
+          <button type="button" id="bgClearImageBtn" style="font-size: 12px; padding: 5px 10px;">画像を解除</button>
+          <label class="bg-field-label">
+            <span>配置:</span>
+            <select id="bgFitSelect">
+              <option value="cover">画面いっぱいに拡大（cover）</option>
+              <option value="contain">全体を表示（contain）</option>
+              <option value="tile">タイル繰り返し（repeat）</option>
+            </select>
+          </label>
+          <label class="bg-field-label">
+            <span>暗幕濃さ:</span>
+            <input type="range" id="bgOverlayRange" min="0" max="85" value="45" style="width: 84px;">
+            <span id="bgOverlayVal" style="font-size: 11px; color: var(--text);">45%</span>
+          </label>
+        </div>
+        <span id="bgStatus" style="font-size: 12px; color: var(--muted);"></span>
+      </div>
+    </div>
+  </div>
+
   <div id="configPanel" class="config-panel">
     <div class="config-row" id="configDropZone">
       <div class="config-left">
@@ -401,12 +512,19 @@
       </div>
     </div>
   </div>
+
   <div class="footer-bar">
     <span class="footer-hint">カードをクリックすると全画面でプレビューします</span>
-    <button type="button" id="toggleConfigBtn" class="stealth-config-btn" title="接続用JSONファイルの管理">
-      <span>⚙</span>
-      <span id="toggleConfigLabel">接続設定</span>
-    </button>
+    <div class="footer-controls">
+      <button type="button" id="toggleBgBtn" class="stealth-config-btn" title="背景色・背景画像の設定">
+        <span>🎨</span>
+        <span id="toggleBgLabel">背景設定</span>
+      </button>
+      <button type="button" id="toggleConfigBtn" class="stealth-config-btn" title="接続用JSONファイルの管理">
+        <span>⚙</span>
+        <span id="toggleConfigLabel">接続設定</span>
+      </button>
+    </div>
   </div>
 </footer>
 
@@ -426,10 +544,39 @@
 <script>
   const STORAGE_URL_KEY = 'a4_gallery_api_url';
   const STORAGE_TOKEN_KEY = 'a4_gallery_api_token';
+  const STORAGE_BG_KEY = 'a4_gallery_bg_config';
   const AUTO_REFRESH_INTERVAL_MS = 30000;
   const A4_RATIO = 1.414;
   const MIN_CARD_WIDTH = 120;
   const MAX_CARD_WIDTH = 420;
+
+  const DEFAULT_BG_CONFIG = {
+    color: '#121212',
+    gradient: '',
+    imageDataUrl: '',
+    imageName: '',
+    fit: 'cover',
+    overlayPct: 45
+  };
+
+  const BG_PRESETS = {
+    dark: { color: '#121212', gradient: '', label: '既定ダーク' },
+    slate: {
+      color: '#18202c',
+      gradient: 'linear-gradient(135deg, #111827 0%, #1e293b 55%, #0f172a 100%)',
+      label: 'スレート'
+    },
+    navy: {
+      color: '#0d1b2a',
+      gradient: 'linear-gradient(145deg, #09121e 0%, #162b44 60%, #0b1626 100%)',
+      label: 'ミッドナイト'
+    },
+    forest: {
+      color: '#10211b',
+      gradient: 'linear-gradient(140deg, #0b1713 0%, #173329 58%, #0d1d17 100%)',
+      label: 'ディープフォレスト'
+    }
+  };
 
   function getApiConfig() {
     return {
@@ -446,6 +593,35 @@
   function clearApiConfig() {
     localStorage.removeItem(STORAGE_URL_KEY);
     localStorage.removeItem(STORAGE_TOKEN_KEY);
+  }
+
+  function getBgConfig() {
+    try {
+      const raw = localStorage.getItem(STORAGE_BG_KEY);
+      if (!raw) return { ...DEFAULT_BG_CONFIG };
+      const parsed = JSON.parse(raw);
+      return {
+        color: typeof parsed.color === 'string' && parsed.color ? parsed.color : DEFAULT_BG_CONFIG.color,
+        gradient: typeof parsed.gradient === 'string' ? parsed.gradient : '',
+        imageDataUrl: typeof parsed.imageDataUrl === 'string' ? parsed.imageDataUrl : '',
+        imageName: typeof parsed.imageName === 'string' ? parsed.imageName : '',
+        fit: ['cover', 'contain', 'tile'].includes(parsed.fit) ? parsed.fit : 'cover',
+        overlayPct: Number.isFinite(Number(parsed.overlayPct))
+          ? Math.max(0, Math.min(85, Number(parsed.overlayPct)))
+          : DEFAULT_BG_CONFIG.overlayPct
+      };
+    } catch {
+      return { ...DEFAULT_BG_CONFIG };
+    }
+  }
+
+  function saveBgConfig(cfg) {
+    try {
+      localStorage.setItem(STORAGE_BG_KEY, JSON.stringify(cfg));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async function apiGet(params = {}) {
@@ -467,6 +643,262 @@
     if (!json.ok) throw new Error(json.error || 'API GET Error');
     return json;
   }
+
+  // --- 背景設定制御 ---
+  const bgPanel = document.getElementById('bgPanel');
+  const toggleBgBtn = document.getElementById('toggleBgBtn');
+  const toggleBgLabel = document.getElementById('toggleBgLabel');
+  const bgCloseBtn = document.getElementById('bgCloseBtn');
+  const bgColorPicker = document.getElementById('bgColorPicker');
+  const bgResetBtn = document.getElementById('bgResetBtn');
+  const bgImageDropZone = document.getElementById('bgImageDropZone');
+  const bgFileInput = document.getElementById('bgFileInput');
+  const bgClearImageBtn = document.getElementById('bgClearImageBtn');
+  const bgFitSelect = document.getElementById('bgFitSelect');
+  const bgOverlayRange = document.getElementById('bgOverlayRange');
+  const bgOverlayVal = document.getElementById('bgOverlayVal');
+  const bgStatus = document.getElementById('bgStatus');
+
+  let bgResetConfirmTimerId = null;
+  let isBgResetConfirming = false;
+
+  function resetBgResetConfirmState() {
+    isBgResetConfirming = false;
+    if (bgResetConfirmTimerId !== null) {
+      clearTimeout(bgResetConfirmTimerId);
+      bgResetConfirmTimerId = null;
+    }
+    bgResetBtn.classList.remove('confirming');
+    bgResetBtn.textContent = '背景を初期化';
+  }
+
+  function applyBackgroundConfig(cfg, statusMsg = '') {
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty('--bg', cfg.color);
+
+    const hasImage = Boolean(cfg.imageDataUrl);
+    document.body.classList.toggle('has-bg-image', hasImage);
+
+    if (hasImage) {
+      rootStyle.setProperty('--bg-image', `url("${cfg.imageDataUrl.replace(/"/g, '%22')}")`);
+      if (cfg.fit === 'contain') {
+        rootStyle.setProperty('--bg-size', 'contain');
+        rootStyle.setProperty('--bg-repeat', 'no-repeat');
+      } else if (cfg.fit === 'tile') {
+        rootStyle.setProperty('--bg-size', 'auto');
+        rootStyle.setProperty('--bg-repeat', 'repeat');
+      } else {
+        rootStyle.setProperty('--bg-size', 'cover');
+        rootStyle.setProperty('--bg-repeat', 'no-repeat');
+      }
+    } else if (cfg.gradient) {
+      rootStyle.setProperty('--bg-image', cfg.gradient);
+      rootStyle.setProperty('--bg-size', 'cover');
+      rootStyle.setProperty('--bg-repeat', 'no-repeat');
+    } else {
+      rootStyle.setProperty('--bg-image', 'none');
+      rootStyle.setProperty('--bg-size', 'cover');
+      rootStyle.setProperty('--bg-repeat', 'no-repeat');
+    }
+
+    const alpha = (Number(cfg.overlayPct) || 0) / 100;
+    rootStyle.setProperty('--bg-overlay', `rgba(10, 10, 14, ${alpha.toFixed(2)})`);
+
+    bgColorPicker.value = /^#[0-9a-fA-F]{6}$/.test(cfg.color) ? cfg.color : '#121212';
+    bgFitSelect.value = cfg.fit;
+    bgOverlayRange.value = String(cfg.overlayPct);
+    bgOverlayVal.textContent = `${cfg.overlayPct}%`;
+
+    const isCustomized =
+      cfg.color !== DEFAULT_BG_CONFIG.color ||
+      Boolean(cfg.gradient) ||
+      Boolean(cfg.imageDataUrl) ||
+      cfg.fit !== DEFAULT_BG_CONFIG.fit ||
+      cfg.overlayPct !== DEFAULT_BG_CONFIG.overlayPct;
+
+    toggleBgBtn.classList.toggle('panel-open', bgPanel.classList.contains('open'));
+    toggleBgLabel.textContent = isCustomized ? '背景設定（変更済）' : '背景設定';
+
+    if (statusMsg) {
+      bgStatus.textContent = statusMsg;
+    } else if (hasImage) {
+      bgStatus.textContent = `画像適用中: ${cfg.imageName || '選択画像'}（${cfg.fit}）`;
+    } else if (cfg.gradient) {
+      bgStatus.textContent = 'グラデーション背景を適用中';
+    } else {
+      bgStatus.textContent = `単色背景: ${cfg.color}`;
+    }
+  }
+
+  function openBgPanel() {
+    resetBgResetConfirmState();
+    configPanel.classList.remove('open');
+    resetClearConfirmState();
+    syncConfigButtonAppearance();
+    bgPanel.classList.add('open');
+    applyBackgroundConfig(getBgConfig());
+    updateCardLayoutMetrics();
+  }
+
+  function closeBgPanel() {
+    resetBgResetConfirmState();
+    bgPanel.classList.remove('open');
+    applyBackgroundConfig(getBgConfig());
+    updateCardLayoutMetrics();
+  }
+
+  toggleBgBtn.onclick = () => {
+    if (bgPanel.classList.contains('open')) {
+      closeBgPanel();
+    } else {
+      openBgPanel();
+    }
+  };
+
+  bgCloseBtn.onclick = closeBgPanel;
+
+  document.querySelectorAll('.bg-preset-btn').forEach(btn => {
+    btn.onclick = () => {
+      resetBgResetConfirmState();
+      const presetKey = btn.dataset.preset;
+      const preset = BG_PRESETS[presetKey];
+      if (!preset) return;
+      const cur = getBgConfig();
+      const next = {
+        ...cur,
+        color: preset.color,
+        gradient: preset.gradient
+      };
+      saveBgConfig(next);
+      applyBackgroundConfig(next, `プリセット「${preset.label}」を適用しました。`);
+    };
+  });
+
+  bgColorPicker.addEventListener('input', () => {
+    resetBgResetConfirmState();
+    const cur = getBgConfig();
+    const next = {
+      ...cur,
+      color: bgColorPicker.value,
+      gradient: ''
+    };
+    saveBgConfig(next);
+    applyBackgroundConfig(next, `単色 ${next.color} を適用しました。`);
+  });
+
+  bgFitSelect.addEventListener('change', () => {
+    resetBgResetConfirmState();
+    const cur = getBgConfig();
+    const next = {
+      ...cur,
+      fit: bgFitSelect.value
+    };
+    saveBgConfig(next);
+    applyBackgroundConfig(next);
+  });
+
+  bgOverlayRange.addEventListener('input', () => {
+    resetBgResetConfirmState();
+    const cur = getBgConfig();
+    const next = {
+      ...cur,
+      overlayPct: Number(bgOverlayRange.value)
+    };
+    bgOverlayVal.textContent = `${next.overlayPct}%`;
+    saveBgConfig(next);
+    applyBackgroundConfig(next);
+  });
+
+  function readImageAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('画像ファイルの読み込みに失敗しました。'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function applyBgImageFile(file) {
+    if (!file) return;
+    resetBgResetConfirmState();
+    if (!String(file.type || '').startsWith('image/')) {
+      applyBackgroundConfig(getBgConfig(), '画像ファイル（PNG / JPEG / WebP / GIF）を選択してください。');
+      return;
+    }
+    try {
+      const dataUrl = await readImageAsDataUrl(file);
+      const cur = getBgConfig();
+      const next = {
+        ...cur,
+        imageDataUrl: dataUrl,
+        imageName: file.name
+      };
+      const saved = saveBgConfig(next);
+      if (!saved) {
+        applyBackgroundConfig(cur, '画像サイズが大きいため保存できませんでした（今回の表示のみ反映）。');
+        const rootStyle = document.documentElement.style;
+        document.body.classList.add('has-bg-image');
+        rootStyle.setProperty('--bg-image', `url("${dataUrl.replace(/"/g, '%22')}")`);
+      } else {
+        applyBackgroundConfig(next, `背景画像「${file.name}」を設定しました。`);
+      }
+    } catch (err) {
+      applyBackgroundConfig(getBgConfig(), err.message);
+    } finally {
+      bgFileInput.value = '';
+    }
+  }
+
+  bgFileInput.addEventListener('change', async e => {
+    const file = e.target.files && e.target.files[0];
+    await applyBgImageFile(file);
+  });
+
+  bgImageDropZone.addEventListener('dragover', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    bgImageDropZone.classList.add('drag-over');
+  });
+
+  bgImageDropZone.addEventListener('dragleave', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    bgImageDropZone.classList.remove('drag-over');
+  });
+
+  bgImageDropZone.addEventListener('drop', async e => {
+    e.preventDefault();
+    e.stopPropagation();
+    bgImageDropZone.classList.remove('drag-over');
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    await applyBgImageFile(file);
+  });
+
+  bgClearImageBtn.onclick = () => {
+    resetBgResetConfirmState();
+    const cur = getBgConfig();
+    const next = {
+      ...cur,
+      imageDataUrl: '',
+      imageName: ''
+    };
+    saveBgConfig(next);
+    applyBackgroundConfig(next, '背景画像を解除しました。');
+  };
+
+  bgResetBtn.onclick = () => {
+    if (!isBgResetConfirming) {
+      isBgResetConfirming = true;
+      bgResetBtn.classList.add('confirming');
+      bgResetBtn.textContent = '⚠️ 初期化しますか？（再クリックで確定）';
+      bgResetConfirmTimerId = setTimeout(resetBgResetConfirmState, 3500);
+      return;
+    }
+
+    resetBgResetConfirmState();
+    localStorage.removeItem(STORAGE_BG_KEY);
+    applyBackgroundConfig({ ...DEFAULT_BG_CONFIG }, '背景設定を初期状態に戻しました。');
+  };
 
   // --- JSON設定ファイルインポート＆誤操作防止制御 ---
   const configPanel = document.getElementById('configPanel');
@@ -567,6 +999,9 @@
 
   function openConfigPanel(message = '') {
     resetClearConfirmState();
+    bgPanel.classList.remove('open');
+    resetBgResetConfirmState();
+    applyBackgroundConfig(getBgConfig());
     configPanel.classList.add('open');
     updateConfigStatusDisplay(message);
     updateCardLayoutMetrics();
@@ -823,6 +1258,7 @@
   }
 
   window.addEventListener('DOMContentLoaded', () => {
+    applyBackgroundConfig(getBgConfig());
     syncConfigButtonAppearance();
     updateCardLayoutMetrics();
     loadPublicFiles({ silent: false });
