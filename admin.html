@@ -356,6 +356,9 @@
     <button type="button" id="idFillBtn">🆔 未採番ID付与</button>
   </div>
   <div class="toolbar-group">
+    <label class="opt-label" title="変更を自動でスプレッドシートへ保存します">
+      <input type="checkbox" id="autoSaveToggle" checked> 自動保存
+    </label>
     <span id="msgArea" style="font-size: 12px; color: var(--muted);"></span>
     <button type="button" id="saveBtn" class="primary">💾 変更を保存</button>
   </div>
@@ -445,6 +448,8 @@
   const STORAGE_URL_KEY = 'a4_gallery_api_url';
   const STORAGE_TOKEN_KEY = 'a4_gallery_api_token';
   const STORAGE_SOUND_MUTED_KEY = 'a4_gallery_upload_sound_muted';
+  const STORAGE_AUTOSAVE_KEY = 'a4_gallery_admin_autosave';
+  const AUTO_SAVE_DEBOUNCE_MS = 1500;
   const DOW_LABELS = ['日', '月', '火', '水', '木', '金', '土'];
 
   function stripExtension(fileName) {
@@ -776,7 +781,118 @@
   const tableWrap = document.getElementById('tableWrap');
   const filterInput = document.getElementById('filterInput');
   const sortUpdatedDescBtn = document.getElementById('sortUpdatedDescBtn');
+  const autoSaveToggle = document.getElementById('autoSaveToggle');
+  const saveBtn = document.getElementById('saveBtn');
   const msgArea = document.getElementById('msgArea');
+
+  let autoSaveTimerId = null;
+  let isSavingAdmin = false;
+  let pendingSaveAfterCurrent = false;
+
+  function isAutoSaveEnabled() {
+    return Boolean(autoSaveToggle && autoSaveToggle.checked);
+  }
+
+  function cancelScheduledAutoSave() {
+    if (autoSaveTimerId !== null) {
+      clearTimeout(autoSaveTimerId);
+      autoSaveTimerId = null;
+    }
+  }
+
+  function formatNowClock() {
+    const d = new Date();
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const ss = String(d.getSeconds()).padStart(2, '0');
+    return `${hh}:${mm}:${ss}`;
+  }
+
+  async function persistAdminChanges({ refreshAfter = false, source = 'manual' } = {}) {
+    if (!Array.isArray(rowsData) || rowsData.length === 0) return;
+    const cfg = getApiConfig();
+    if (!cfg.url || !cfg.token) {
+      if (source === 'manual') {
+        msgArea.textContent = '保存エラー: API設定が未設定です。';
+      }
+      return;
+    }
+
+    cancelScheduledAutoSave();
+
+    if (isSavingAdmin) {
+      pendingSaveAfterCurrent = true;
+      return;
+    }
+
+    isSavingAdmin = true;
+    saveBtn.disabled = true;
+    msgArea.textContent = source === 'auto' ? '自動保存中...' : '保存中...';
+
+    try {
+      const payloadRows = rowsData.map(r => ({
+        manageId: r.manageId,
+        fileId: r.fileId,
+        visible: Boolean(r.visible),
+        order: Number(r.order) || 999,
+        title: String(r.title || '').trim() || stripExtension(r.name),
+        category: String(r.category || '').trim() || '未分類',
+        memo: String(r.memo || '').trim(),
+        startAt: String(r.startAt || '').trim(),
+        endAt: String(r.endAt || '').trim(),
+        daysOfWeek: normalizeDaysOfWeek(r.daysOfWeek),
+        status: r.status,
+        selected: Boolean(r.selected)
+      }));
+
+      const res = await apiPost({ action: 'save_admin', rows: payloadRows });
+      const count = (res && res.result && res.result.updatedCount) ?? payloadRows.length;
+      msgArea.textContent =
+        source === 'auto'
+          ? `自動保存しました（${count}件 / ${formatNowClock()}）`
+          : `${count}件の変更を保存しました。`;
+
+      if (refreshAfter) {
+        await loadAdminData();
+      }
+    } catch (err) {
+      msgArea.textContent = (source === 'auto' ? '自動保存エラー: ' : '保存エラー: ') + err.message;
+    } finally {
+      isSavingAdmin = false;
+      saveBtn.disabled = false;
+      if (pendingSaveAfterCurrent) {
+        pendingSaveAfterCurrent = false;
+        persistAdminChanges({ refreshAfter: false, source: 'auto' });
+      }
+    }
+  }
+
+  function scheduleAutoSave(delayMs = AUTO_SAVE_DEBOUNCE_MS) {
+    if (!isAutoSaveEnabled()) return;
+    cancelScheduledAutoSave();
+    msgArea.textContent = '未保存の変更あり（自動保存待機中...）';
+    autoSaveTimerId = setTimeout(() => {
+      autoSaveTimerId = null;
+      persistAdminChanges({ refreshAfter: false, source: 'auto' });
+    }, delayMs);
+  }
+
+  const savedAutoSave = localStorage.getItem(STORAGE_AUTOSAVE_KEY);
+  if (autoSaveToggle && savedAutoSave !== null) {
+    autoSaveToggle.checked = savedAutoSave === 'true';
+  }
+  if (autoSaveToggle) {
+    autoSaveToggle.addEventListener('change', () => {
+      localStorage.setItem(STORAGE_AUTOSAVE_KEY, String(autoSaveToggle.checked));
+      if (autoSaveToggle.checked) {
+        msgArea.textContent = '自動保存を有効にしました。';
+        scheduleAutoSave(400);
+      } else {
+        cancelScheduledAutoSave();
+        msgArea.textContent = '自動保存をOFFにしました（「💾 変更を保存」で保存してください）。';
+      }
+    });
+  }
 
   const configPanel = document.getElementById('configPanel');
   const configDropZone = document.getElementById('configDropZone');
@@ -882,6 +998,7 @@
   });
 
   cfgClearBtn.onclick = () => {
+    cancelScheduledAutoSave();
     clearApiConfig();
     cfgFileInput.value = '';
     updateConfigStatusDisplay('保存情報を削除しました。');
@@ -895,6 +1012,7 @@
   window.addEventListener('DOMContentLoaded', loadAdminData);
 
   async function loadAdminData() {
+    cancelScheduledAutoSave();
     const cfg = getApiConfig();
     if (!cfg.url || !cfg.token) {
       tableWrap.style.display = 'none';
@@ -1084,7 +1202,8 @@
 
           reassignSequentialOrders(rowsData, 1);
           renderTable();
-          msgArea.textContent = '並び順を入れ替えました（「💾 変更を保存」で確定してください）。';
+          msgArea.textContent = '並び順を入れ替えました（自動保存待機中...）';
+          scheduleAutoSave(500);
         });
 
         tr.addEventListener('dragend', () => {
@@ -1098,7 +1217,7 @@
     });
 
     tbody.querySelectorAll('input').forEach(el => {
-      const handler = () => {
+      const handler = evt => {
         const i = resolveRowIndexFromElement(el, el.dataset.idx);
         if (i < 0 || !rowsData[i]) return;
         const field = el.dataset.field;
@@ -1110,6 +1229,10 @@
           const tr = el.closest('tr');
           refreshRowScheduleUi(tr, i);
         }
+
+        const isImmediateControl =
+          field === 'visible' || field === 'startAt' || field === 'endAt' || evt.type === 'change';
+        scheduleAutoSave(isImmediateControl ? 500 : AUTO_SAVE_DEBOUNCE_MS);
       };
       el.addEventListener('change', handler);
       if (el.type === 'text' || el.type === 'number') el.addEventListener('input', handler);
@@ -1127,6 +1250,7 @@
         const dtInput = tr && tr.querySelector(`input[data-field="${field}"]`);
         if (dtInput) dtInput.value = '';
         refreshRowScheduleUi(tr, i);
+        scheduleAutoSave(500);
       });
     });
 
@@ -1146,6 +1270,7 @@
         else cur.add(dow);
         rowsData[i].daysOfWeek = Array.from(cur).sort((a, b) => a - b);
         refreshRowScheduleUi(targetBtn.closest('tr'), i);
+        scheduleAutoSave(500);
       });
     });
 
@@ -1158,6 +1283,7 @@
         if (i < 0 || !rowsData[i]) return;
         rowsData[i].daysOfWeek = [];
         refreshRowScheduleUi(targetBtn.closest('tr'), i);
+        scheduleAutoSave(500);
       });
     });
   }
@@ -1176,32 +1302,12 @@
 
   filterInput.oninput = renderTable;
 
-  document.getElementById('saveBtn').onclick = async () => {
-    msgArea.textContent = '保存中...';
-    try {
-      const payloadRows = rowsData.map(r => ({
-        manageId: r.manageId,
-        fileId: r.fileId,
-        visible: Boolean(r.visible),
-        order: Number(r.order) || 999,
-        title: String(r.title || '').trim() || stripExtension(r.name),
-        category: String(r.category || '').trim() || '未分類',
-        memo: String(r.memo || '').trim(),
-        startAt: String(r.startAt || '').trim(),
-        endAt: String(r.endAt || '').trim(),
-        daysOfWeek: normalizeDaysOfWeek(r.daysOfWeek),
-        status: r.status,
-        selected: Boolean(r.selected)
-      }));
-      const res = await apiPost({ action: 'save_admin', rows: payloadRows });
-      msgArea.textContent = `${res.result.updatedCount}件の変更を保存しました。`;
-      await loadAdminData();
-    } catch (err) {
-      msgArea.textContent = '保存エラー: ' + err.message;
-    }
+  saveBtn.onclick = async () => {
+    await persistAdminChanges({ refreshAfter: true, source: 'manual' });
   };
 
   document.getElementById('syncBtn').onclick = async () => {
+    cancelScheduledAutoSave();
     msgArea.textContent = 'ドライブと同期中...';
     try {
       const res = await apiPost({ action: 'sync_drive' });
@@ -1213,6 +1319,7 @@
   };
 
   document.getElementById('idFillBtn').onclick = async () => {
+    cancelScheduledAutoSave();
     msgArea.textContent = '管理IDを付与中...';
     try {
       const res = await apiPost({ action: 'backfill_ids' });
@@ -1224,6 +1331,7 @@
   };
 
   document.getElementById('initSchemaBtn').onclick = async () => {
+    cancelScheduledAutoSave();
     msgArea.textContent = 'シート・カラムを確認中...';
     try {
       const res = await apiPost({ action: 'init_schema' });
