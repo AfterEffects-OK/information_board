@@ -268,6 +268,7 @@
     background: var(--bg);
     color: var(--muted);
     border: 1px solid var(--border);
+    user-select: none;
   }
   .dow-btn.active {
     background: var(--accent);
@@ -401,6 +402,15 @@
 </div>
 
 <script>
+  // ブラウザ拡張機能由来の未処理メッセージチャンネル拒否ノイズを抑制
+  window.addEventListener('unhandledrejection', event => {
+    const reason = event && event.reason;
+    const msg = String((reason && reason.message) || reason || '');
+    if (msg.includes('message channel closed before a response was received')) {
+      event.preventDefault();
+    }
+  });
+
   const STORAGE_URL_KEY = 'a4_gallery_api_url';
   const STORAGE_TOKEN_KEY = 'a4_gallery_api_token';
   const STORAGE_SOUND_MUTED_KEY = 'a4_gallery_upload_sound_muted';
@@ -512,6 +522,26 @@
     return { cls: 'sched-active', text: '常時対象' };
   }
 
+  function resolveRowIndexFromElement(el, fallbackIdx) {
+    const parsedIdx = Number(fallbackIdx);
+    if (Number.isInteger(parsedIdx) && parsedIdx >= 0 && rowsData[parsedIdx]) {
+      return parsedIdx;
+    }
+    const rowId = String((el && el.dataset && el.dataset.rowId) || '');
+    if (rowId) {
+      const found = rowsData.findIndex(r => String(r.manageId || r.fileId || '') === rowId);
+      if (found >= 0) return found;
+    }
+    const tr = el && el.closest ? el.closest('tr') : null;
+    if (tr) {
+      const trIdx = Number(tr.dataset.idx);
+      if (Number.isInteger(trIdx) && trIdx >= 0 && rowsData[trIdx]) {
+        return trIdx;
+      }
+    }
+    return -1;
+  }
+
   function refreshRowScheduleUi(tr, rowIdx) {
     const row = rowsData[rowIdx];
     if (!tr || !row) return;
@@ -520,7 +550,9 @@
 
     tr.querySelectorAll('.dow-btn').forEach(btn => {
       const dow = Number(btn.dataset.dow);
-      btn.classList.toggle('active', Number.isInteger(dow) && activeDays.includes(dow));
+      const isActive = Number.isInteger(dow) && activeDays.includes(dow);
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
     });
 
     const badge = tr.querySelector('.sched-badge');
@@ -857,6 +889,7 @@
       const defaultTitle = stripExtension(row.name);
       const activeDays = normalizeDaysOfWeek(row.daysOfWeek);
       row.daysOfWeek = activeDays;
+      const rowKey = String(row.manageId || row.fileId || idx);
 
       if (isFiltering) {
         const hay = `${row.manageId} ${displayTitle} ${row.name} ${row.category} ${row.memo}`.toLowerCase();
@@ -866,58 +899,59 @@
       const schedStatus = getScheduleStatus(row, nowDate);
       const dowButtonsHtml = DOW_LABELS.map((lbl, dIdx) => {
         const isSel = activeDays.includes(dIdx);
-        return `<button type="button" class="dow-btn ${isSel ? 'active' : ''}" data-idx="${idx}" data-dow="${dIdx}" title="${lbl}曜日に表示">${lbl}</button>`;
+        return `<button type="button" class="dow-btn ${isSel ? 'active' : ''}" data-row-id="${escapeAttr(rowKey)}" data-idx="${idx}" data-dow="${dIdx}" aria-pressed="${isSel ? 'true' : 'false'}" title="${lbl}曜日に表示">${lbl}</button>`;
       }).join('');
 
       const tr = document.createElement('tr');
       tr.dataset.idx = String(idx);
+      tr.dataset.rowId = rowKey;
       tr.draggable = !isFiltering;
 
       tr.innerHTML = `
         <td style="text-align:center;">
           <span class="drag-handle" title="${isFiltering ? '絞り込み解除後にドラッグ並び替えできます' : 'ドラッグして表示順を入れ替え'}" style="${isFiltering ? 'opacity:0.35;cursor:not-allowed;' : ''}">⠿</span>
         </td>
-        <td><input type="checkbox" ${row.visible ? 'checked' : ''} data-idx="${idx}" data-field="visible" style="width:18px;height:18px;cursor:pointer;"></td>
+        <td><input type="checkbox" ${row.visible ? 'checked' : ''} data-row-id="${escapeAttr(rowKey)}" data-idx="${idx}" data-field="visible" style="width:18px;height:18px;cursor:pointer;"></td>
         <td>${row.thumbUrl ? `<img class="thumb" src="${row.thumbUrl}" loading="lazy">` : '-'}</td>
         <td class="mono">${row.manageId}</td>
-        <td><input type="number" value="${row.order}" data-idx="${idx}" data-field="order" style="width:66px;"></td>
-        <td><input type="text" value="${escapeAttr(displayTitle)}" placeholder="${escapeAttr(defaultTitle)}" data-idx="${idx}" data-field="title" style="width:100%;min-width:155px;"></td>
+        <td><input type="number" value="${row.order}" data-row-id="${escapeAttr(rowKey)}" data-idx="${idx}" data-field="order" style="width:66px;"></td>
+        <td><input type="text" value="${escapeAttr(displayTitle)}" placeholder="${escapeAttr(defaultTitle)}" data-row-id="${escapeAttr(rowKey)}" data-idx="${idx}" data-field="title" style="width:100%;min-width:155px;"></td>
         <td>
           <div class="schedule-box">
             <div class="dt-row">
               <span class="dt-lbl">開始</span>
-              <input type="datetime-local" value="${escapeAttr(row.startAt)}" data-idx="${idx}" data-field="startAt">
-              <button type="button" class="dt-clear-btn" data-idx="${idx}" data-clear="startAt" title="開始日時をクリア">✕</button>
+              <input type="datetime-local" value="${escapeAttr(row.startAt)}" data-row-id="${escapeAttr(rowKey)}" data-idx="${idx}" data-field="startAt">
+              <button type="button" class="dt-clear-btn" data-row-id="${escapeAttr(rowKey)}" data-idx="${idx}" data-clear="startAt" title="開始日時をクリア">✕</button>
             </div>
             <div class="dt-row">
               <span class="dt-lbl">終了</span>
-              <input type="datetime-local" value="${escapeAttr(row.endAt)}" data-idx="${idx}" data-field="endAt">
-              <button type="button" class="dt-clear-btn" data-idx="${idx}" data-clear="endAt" title="終了日時をクリア">✕</button>
+              <input type="datetime-local" value="${escapeAttr(row.endAt)}" data-row-id="${escapeAttr(rowKey)}" data-idx="${idx}" data-field="endAt">
+              <button type="button" class="dt-clear-btn" data-row-id="${escapeAttr(rowKey)}" data-idx="${idx}" data-clear="endAt" title="終了日時をクリア">✕</button>
             </div>
             <div class="dow-group">
               ${dowButtonsHtml}
-              <button type="button" class="dow-all-btn" data-idx="${idx}" data-dow-all="true" title="曜日指定を解除（全曜日表示）">全曜</button>
+              <button type="button" class="dow-all-btn" data-row-id="${escapeAttr(rowKey)}" data-idx="${idx}" data-dow-all="true" title="曜日指定を解除（全曜日表示）">全曜</button>
             </div>
             <span class="sched-badge ${schedStatus.cls}">${schedStatus.text}</span>
           </div>
         </td>
         <td class="orig-name" title="元のファイル名（変更されません）: ${escapeAttr(row.name)}">${escapeHtml(row.name)}</td>
-        <td><input type="text" value="${escapeAttr(row.category)}" data-idx="${idx}" data-field="category" style="width:125px;"></td>
-        <td><input type="text" value="${escapeAttr(row.memo)}" data-idx="${idx}" data-field="memo" style="width:155px;"></td>
+        <td><input type="text" value="${escapeAttr(row.category)}" data-row-id="${escapeAttr(rowKey)}" data-idx="${idx}" data-field="category" style="width:125px;"></td>
+        <td><input type="text" value="${escapeAttr(row.memo)}" data-row-id="${escapeAttr(rowKey)}" data-idx="${idx}" data-field="memo" style="width:155px;"></td>
         <td style="font-size:12px;color:var(--muted);">${escapeHtml(row.updated)}</td>
       `;
+
+      const restoreDraggable = () => {
+        if (!isFiltering) tr.draggable = true;
+      };
 
       tr.querySelectorAll('input, button').forEach(ctrl => {
         ctrl.addEventListener('mousedown', e => {
           e.stopPropagation();
           tr.draggable = false;
         });
-        ctrl.addEventListener('mouseup', () => {
-          if (!isFiltering) tr.draggable = true;
-        });
-        ctrl.addEventListener('blur', () => {
-          if (!isFiltering) tr.draggable = true;
-        });
+        ctrl.addEventListener('mouseup', restoreDraggable);
+        ctrl.addEventListener('blur', restoreDraggable);
       });
 
       if (!isFiltering) {
@@ -998,7 +1032,8 @@
 
     tbody.querySelectorAll('input').forEach(el => {
       const handler = () => {
-        const i = Number(el.dataset.idx);
+        const i = resolveRowIndexFromElement(el, el.dataset.idx);
+        if (i < 0 || !rowsData[i]) return;
         const field = el.dataset.field;
         if (field === 'visible') rowsData[i].visible = el.checked;
         else if (field === 'order') rowsData[i].order = Number(el.value) || 999;
@@ -1014,38 +1049,48 @@
     });
 
     tbody.querySelectorAll('.dt-clear-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const i = Number(btn.dataset.idx);
+      btn.addEventListener('click', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        const i = resolveRowIndexFromElement(btn, btn.dataset.idx);
+        if (i < 0 || !rowsData[i]) return;
         const field = btn.dataset.clear;
         rowsData[i][field] = '';
         const tr = btn.closest('tr');
-        const dtInput = tr && tr.querySelector(`input[data-idx="${i}"][data-field="${field}"]`);
+        const dtInput = tr && tr.querySelector(`input[data-field="${field}"]`);
         if (dtInput) dtInput.value = '';
         refreshRowScheduleUi(tr, i);
       });
     });
 
     tbody.querySelectorAll('.dow-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const i = Number(btn.dataset.idx);
-        const dow = Number(btn.dataset.dow);
-        if (!Number.isInteger(i) || !rowsData[i]) return;
+      btn.addEventListener('click', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        const targetBtn = (e.target && e.target.closest ? e.target.closest('.dow-btn') : null) || btn;
+        const i = resolveRowIndexFromElement(targetBtn, targetBtn.dataset.idx);
+        if (i < 0 || !rowsData[i]) return;
+
+        const dow = Number(targetBtn.dataset.dow);
         if (!Number.isInteger(dow) || dow < 0 || dow > 6) return;
 
         const cur = new Set(normalizeDaysOfWeek(rowsData[i].daysOfWeek));
         if (cur.has(dow)) cur.delete(dow);
         else cur.add(dow);
         rowsData[i].daysOfWeek = Array.from(cur).sort((a, b) => a - b);
-        refreshRowScheduleUi(btn.closest('tr'), i);
+        refreshRowScheduleUi(targetBtn.closest('tr'), i);
       });
     });
 
     tbody.querySelectorAll('.dow-all-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const i = Number(btn.dataset.idx);
-        if (!Number.isInteger(i) || !rowsData[i]) return;
+      btn.addEventListener('click', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        const targetBtn = (e.target && e.target.closest ? e.target.closest('.dow-all-btn') : null) || btn;
+        const i = resolveRowIndexFromElement(targetBtn, targetBtn.dataset.idx);
+        if (i < 0 || !rowsData[i]) return;
         rowsData[i].daysOfWeek = [];
-        refreshRowScheduleUi(btn.closest('tr'), i);
+        refreshRowScheduleUi(targetBtn.closest('tr'), i);
       });
     });
   }
