@@ -1211,7 +1211,6 @@
     sortKeySelect.value = sortConfig.key;
     const isAsc = sortConfig.dir === 'asc';
     sortDirBtn.textContent = isAsc ? '↑ 昇順' : '↓ 降順';
-    sortDirBtn.classList.toggle('active', !isAsc);
   }
 
   function sortItemsForDisplay(items) {
