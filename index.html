@@ -558,6 +558,19 @@
   const MIN_CARD_WIDTH = 120;
   const MAX_CARD_WIDTH = 420;
 
+  function stripExtension(fileName) {
+    const s = String(fileName || '').trim();
+    if (!s) return '';
+    return s.replace(/\.[^/.]+$/, '');
+  }
+
+  function getDisplayTitle(item) {
+    const title = String((item && item.title) || '').trim();
+    if (title) return title;
+    const stripped = stripExtension((item && item.name) || '');
+    return stripped || String((item && item.name) || '').trim() || '(名称なし)';
+  }
+
   const DEFAULT_BG_CONFIG = {
     color: '#121212',
     gradient: '',
@@ -1330,7 +1343,8 @@
         return false;
       }
       if (kw) {
-        const hay = `${item.manageId || ''} ${item.name || ''} ${item.category || ''} ${item.memo || ''}`.toLowerCase();
+        const displayTitle = getDisplayTitle(item);
+        const hay = `${item.manageId || ''} ${displayTitle} ${item.name || ''} ${item.category || ''} ${item.memo || ''}`.toLowerCase();
         if (!hay.includes(kw)) return false;
       }
       return true;
@@ -1344,15 +1358,16 @@
     }
 
     filtered.forEach(item => {
+      const displayTitle = getDisplayTitle(item);
       const freshThumb = getFreshThumbUrl(item);
       const card = document.createElement('div');
       card.className = 'card';
       card.innerHTML = `
         <div class="thumb-wrap">
-          ${freshThumb ? `<img src="${escapeAttr(freshThumb)}" alt="${escapeAttr(item.name)}" loading="lazy">` : '<span>No Preview</span>'}
+          ${freshThumb ? `<img src="${escapeAttr(freshThumb)}" alt="${escapeAttr(displayTitle)}" loading="lazy">` : '<span>No Preview</span>'}
         </div>
         <div class="card-body">
-          <div class="card-title" title="${escapeAttr(item.name || '(名称なし)')}">${escapeHtml(item.name || '(名称なし)')}</div>
+          <div class="card-title" title="${escapeAttr(displayTitle)}">${escapeHtml(displayTitle)}</div>
           <div class="card-meta">
             <span class="badge">${escapeHtml(item.category || '未分類')}</span>
             <span>${escapeHtml(item.updated || '')}</span>
@@ -1367,7 +1382,8 @@
 
   function openPreviewModal(item) {
     enteredFullscreenFromModal = false;
-    modalTitle.textContent = item.name || 'プレビュー';
+    const displayTitle = getDisplayTitle(item);
+    modalTitle.textContent = displayTitle || 'プレビュー';
 
     modalBody.innerHTML = '';
     const stage = document.createElement('div');
@@ -1382,7 +1398,7 @@
     } else if (item.thumbUrl || item.fileId) {
       const img = document.createElement('img');
       img.src = getHighResImageUrl(item);
-      img.alt = item.name || '';
+      img.alt = displayTitle || '';
       stage.appendChild(img);
     }
 
