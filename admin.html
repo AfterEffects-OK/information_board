@@ -1843,6 +1843,7 @@
     const totalCount = queue.length;
     const results = [];
     const nextFailedQueue = [];
+    const uploadedRecords = [];
     let successCount = 0;
     let cancelledCount = 0;
     let doneCount = 0;
@@ -1895,7 +1896,7 @@
               mimeType: file.type,
               base64: base64,
               category: opts.category,
-              order: opts.order,
+              order: 1,
               visible: opts.visible,
               overwrite: opts.overwrite,
               resetMeta: opts.resetMeta
@@ -1910,6 +1911,10 @@
             overwritten: Boolean(r.overwritten),
             resetMeta: Boolean(r.resetMeta),
             error: ''
+          });
+          uploadedRecords.push({
+            manageId: String(r.manageId || '').trim(),
+            name: String(file.name || '').trim()
           });
           successCount++;
         } catch (err) {
@@ -1956,6 +1961,44 @@
 
       if (successCount > 0) {
         await loadAdminData();
+
+        const priorityIds = new Set(uploadedRecords.map(u => u.manageId).filter(Boolean));
+        const priorityNames = new Set(uploadedRecords.map(u => u.name).filter(Boolean));
+
+        const prioritizedRows = [];
+        const remainingRows = [];
+
+        rowsData.forEach(row => {
+          const matchById = row.manageId && priorityIds.has(String(row.manageId).trim());
+          const matchByName = !row.manageId && row.name && priorityNames.has(String(row.name).trim());
+          if (matchById || matchByName) {
+            prioritizedRows.push(row);
+          } else {
+            remainingRows.push(row);
+          }
+        });
+
+        if (uploadedRecords.length > 0 && priorityIds.size === 0) {
+          rowsData.forEach(row => {
+            if (row.name && priorityNames.has(String(row.name).trim()) && !prioritizedRows.includes(row)) {
+              prioritizedRows.push(row);
+            }
+          });
+          const pSet = new Set(prioritizedRows);
+          const rest = rowsData.filter(r => !pSet.has(r));
+          rowsData = [...prioritizedRows, ...rest];
+        } else if (prioritizedRows.length > 0) {
+          rowsData = [...prioritizedRows, ...remainingRows];
+        }
+
+        reassignSequentialOrders(rowsData, 1);
+        renderTable();
+
+        if (isAutoSaveEnabled()) {
+          await persistAdminChanges({ refreshAfter: false, source: 'auto' });
+        } else {
+          msgArea.textContent = 'アップロード分を表示順 1 に配置し、以降の番号を繰り下げました（「💾 変更を保存」で確定）。';
+        }
       }
 
       const hasIssue = nextFailedQueue.length > 0 || cancelledCount > 0;
