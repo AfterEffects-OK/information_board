@@ -444,6 +444,9 @@
   }
 
   function parseSingleWeekdayToken(token) {
+    if (typeof token === 'number') {
+      return Number.isInteger(token) ? token : NaN;
+    }
     const cleaned = String(token || '')
       .trim()
       .replace(/曜日$/u, '')
@@ -507,6 +510,25 @@
       return { cls: 'sched-active', text: '条件一致中' };
     }
     return { cls: 'sched-active', text: '常時対象' };
+  }
+
+  function refreshRowScheduleUi(tr, rowIdx) {
+    const row = rowsData[rowIdx];
+    if (!tr || !row) return;
+    const activeDays = normalizeDaysOfWeek(row.daysOfWeek);
+    row.daysOfWeek = activeDays;
+
+    tr.querySelectorAll('.dow-btn').forEach(btn => {
+      const dow = Number(btn.dataset.dow);
+      btn.classList.toggle('active', Number.isInteger(dow) && activeDays.includes(dow));
+    });
+
+    const badge = tr.querySelector('.sched-badge');
+    if (badge) {
+      const st = getScheduleStatus(row, new Date());
+      badge.className = `sched-badge ${st.cls}`;
+      badge.textContent = st.text;
+    }
   }
 
   function parseUpdatedTimestamp(updatedStr) {
@@ -981,6 +1003,11 @@
         if (field === 'visible') rowsData[i].visible = el.checked;
         else if (field === 'order') rowsData[i].order = Number(el.value) || 999;
         else rowsData[i][field] = el.value;
+
+        if (field === 'startAt' || field === 'endAt') {
+          const tr = el.closest('tr');
+          refreshRowScheduleUi(tr, i);
+        }
       };
       el.addEventListener('change', handler);
       if (el.type === 'text' || el.type === 'number') el.addEventListener('input', handler);
@@ -991,7 +1018,10 @@
         const i = Number(btn.dataset.idx);
         const field = btn.dataset.clear;
         rowsData[i][field] = '';
-        renderTable();
+        const tr = btn.closest('tr');
+        const dtInput = tr && tr.querySelector(`input[data-idx="${i}"][data-field="${field}"]`);
+        if (dtInput) dtInput.value = '';
+        refreshRowScheduleUi(tr, i);
       });
     });
 
@@ -999,19 +1029,23 @@
       btn.addEventListener('click', () => {
         const i = Number(btn.dataset.idx);
         const dow = Number(btn.dataset.dow);
+        if (!Number.isInteger(i) || !rowsData[i]) return;
+        if (!Number.isInteger(dow) || dow < 0 || dow > 6) return;
+
         const cur = new Set(normalizeDaysOfWeek(rowsData[i].daysOfWeek));
         if (cur.has(dow)) cur.delete(dow);
         else cur.add(dow);
         rowsData[i].daysOfWeek = Array.from(cur).sort((a, b) => a - b);
-        renderTable();
+        refreshRowScheduleUi(btn.closest('tr'), i);
       });
     });
 
     tbody.querySelectorAll('.dow-all-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         const i = Number(btn.dataset.idx);
+        if (!Number.isInteger(i) || !rowsData[i]) return;
         rowsData[i].daysOfWeek = [];
-        renderTable();
+        refreshRowScheduleUi(btn.closest('tr'), i);
       });
     });
   }
