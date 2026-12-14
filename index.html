@@ -15,6 +15,7 @@
     --bg-position: center center;
     --bg-repeat: no-repeat;
     --bg-overlay: rgba(8, 12, 20, 0.45);
+    --bg-anim-rate: 1;
     --surface: rgba(17, 24, 39, 0.82);
     --surface-2: rgba(30, 41, 59, 0.88);
     --surface-hover: rgba(41, 56, 80, 0.94);
@@ -84,7 +85,7 @@
     background-image: linear-gradient(-45deg, #0f172a, #1e1b4b, #312e81, #0f766e, #1e293b);
     background-size: 400% 400%;
     background-attachment: fixed;
-    animation: bgGradientFlow 16s ease infinite;
+    animation: bgGradientFlow calc(16s / var(--bg-anim-rate, 1)) ease infinite;
   }
 
   @keyframes bgGradientFlow {
@@ -102,7 +103,7 @@
       radial-gradient(circle at 50% 50%, rgba(236, 72, 153, 0.18), transparent 55%);
     background-size: 160% 160%;
     background-attachment: fixed;
-    animation: bgAuroraMove 14s ease-in-out infinite alternate;
+    animation: bgAuroraMove calc(14s / var(--bg-anim-rate, 1)) ease-in-out infinite alternate;
   }
 
   @keyframes bgAuroraMove {
@@ -120,7 +121,7 @@
     background-size: 40px 40px;
     background-position: 0 0, 20px 20px;
     background-attachment: fixed;
-    animation: bgGridScroll 12s linear infinite;
+    animation: bgGridScroll calc(12s / var(--bg-anim-rate, 1)) linear infinite;
   }
 
   @keyframes bgGridScroll {
@@ -764,6 +765,11 @@
             <span>単色:</span>
             <input type="color" id="bgColorPicker" value="#121212">
           </label>
+          <label class="bg-field-label">
+            <span>アニメ速度:</span>
+            <input type="range" id="bgAnimSpeedRange" min="0.2" max="3" step="0.1" value="1" style="width: 84px;">
+            <span id="bgAnimSpeedVal" style="font-size: 11px; color: var(--text); min-width: 34px; font-variant-numeric: tabular-nums;">1.0x</span>
+          </label>
         </div>
         <div class="config-right">
           <button type="button" id="bgResetBtn" class="danger-ghost-btn" title="誤操作防止のため2回クリックで初期化します">背景を初期化</button>
@@ -1006,6 +1012,7 @@
     color: '#121212',
     gradient: '',
     animClass: '',
+    animSpeed: 1,
     imageDataUrl: '',
     imageName: '',
     fit: 'cover',
@@ -1051,6 +1058,13 @@
       label: 'ドット移動（アニメ）'
     }
   };
+
+  function clampAnimSpeed(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return DEFAULT_BG_CONFIG.animSpeed;
+    const clamped = Math.max(0.2, Math.min(3, n));
+    return Math.round(clamped * 10) / 10;
+  }
 
   function getApiConfig() {
     return {
@@ -1102,6 +1116,7 @@
         color: typeof parsed.color === 'string' && parsed.color ? parsed.color : DEFAULT_BG_CONFIG.color,
         gradient: typeof parsed.gradient === 'string' ? parsed.gradient : '',
         animClass: parsedAnim,
+        animSpeed: clampAnimSpeed(parsed.animSpeed),
         imageDataUrl: typeof parsed.imageDataUrl === 'string' ? parsed.imageDataUrl : '',
         imageName: typeof parsed.imageName === 'string' ? parsed.imageName : '',
         fit: ['cover', 'contain', 'tile'].includes(parsed.fit) ? parsed.fit : 'cover',
@@ -1149,6 +1164,8 @@
   const toggleBgLabel = document.getElementById('toggleBgLabel');
   const bgCloseBtn = document.getElementById('bgCloseBtn');
   const bgColorPicker = document.getElementById('bgColorPicker');
+  const bgAnimSpeedRange = document.getElementById('bgAnimSpeedRange');
+  const bgAnimSpeedVal = document.getElementById('bgAnimSpeedVal');
   const bgResetBtn = document.getElementById('bgResetBtn');
   const bgImageDropZone = document.getElementById('bgImageDropZone');
   const bgFileInput = document.getElementById('bgFileInput');
@@ -1173,7 +1190,9 @@
 
   function applyBackgroundConfig(cfg, statusMsg = '') {
     const rootStyle = document.documentElement.style;
+    const animSpeed = clampAnimSpeed(cfg.animSpeed);
     rootStyle.setProperty('--bg', cfg.color);
+    rootStyle.setProperty('--bg-anim-rate', String(animSpeed));
 
     const hasImage = Boolean(cfg.imageDataUrl);
     const activeAnimClass = !hasImage && ANIM_BG_CLASSES.includes(cfg.animClass) ? cfg.animClass : '';
@@ -1213,6 +1232,8 @@
     rootStyle.setProperty('--bg-overlay', `rgba(10, 10, 14, ${alpha.toFixed(2)})`);
 
     bgColorPicker.value = /^#[0-9a-fA-F]{6}$/.test(cfg.color) ? cfg.color : '#121212';
+    bgAnimSpeedRange.value = String(animSpeed);
+    bgAnimSpeedVal.textContent = `${animSpeed.toFixed(1)}x`;
     bgFitSelect.value = cfg.fit;
     bgOverlayRange.value = String(cfg.overlayPct);
     bgOverlayVal.textContent = `${cfg.overlayPct}%`;
@@ -1221,6 +1242,7 @@
       cfg.color !== DEFAULT_BG_CONFIG.color ||
       Boolean(cfg.gradient) ||
       Boolean(activeAnimClass) ||
+      animSpeed !== DEFAULT_BG_CONFIG.animSpeed ||
       Boolean(cfg.imageDataUrl) ||
       cfg.fit !== DEFAULT_BG_CONFIG.fit ||
       cfg.overlayPct !== DEFAULT_BG_CONFIG.overlayPct;
@@ -1234,7 +1256,7 @@
       bgStatus.textContent = `画像適用中: ${cfg.imageName || '選択画像'}（${cfg.fit}）`;
     } else if (activeAnimClass) {
       const matchedPreset = Object.values(BG_PRESETS).find(p => p.animClass === activeAnimClass);
-      bgStatus.textContent = `アニメーション適用中: ${matchedPreset ? matchedPreset.label : activeAnimClass}`;
+      bgStatus.textContent = `アニメーション適用中: ${matchedPreset ? matchedPreset.label : activeAnimClass}（${animSpeed.toFixed(1)}x）`;
     } else if (cfg.gradient) {
       bgStatus.textContent = 'グラデーション背景を適用中';
     } else {
@@ -1298,6 +1320,19 @@
     };
     saveBgConfig(next);
     applyBackgroundConfig(next, `単色 ${next.color} を適用しました。`);
+  });
+
+  bgAnimSpeedRange.addEventListener('input', () => {
+    resetBgResetConfirmState();
+    const cur = getBgConfig();
+    const speed = clampAnimSpeed(bgAnimSpeedRange.value);
+    const next = {
+      ...cur,
+      animSpeed: speed
+    };
+    bgAnimSpeedVal.textContent = `${speed.toFixed(1)}x`;
+    saveBgConfig(next);
+    applyBackgroundConfig(next, `アニメ速度を ${speed.toFixed(1)}x に設定しました。`);
   });
 
   bgFitSelect.addEventListener('change', () => {
