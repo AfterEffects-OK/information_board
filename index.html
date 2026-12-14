@@ -663,6 +663,7 @@
     border-bottom: 1px solid var(--border);
     background: rgba(17, 24, 39, 0.9);
     flex-shrink: 0;
+    flex-wrap: wrap;
   }
 
   .modal-title {
@@ -672,6 +673,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    min-width: 0;
+    flex: 1;
   }
 
   .modal-actions {
@@ -679,6 +682,42 @@
     gap: 8px;
     align-items: center;
     flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+
+  .modal-scale-switcher {
+    display: inline-flex;
+    align-items: center;
+    background: rgba(11, 16, 28, 0.85);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 2px;
+    gap: 2px;
+  }
+
+  .modal-scale-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--muted);
+    padding: 4px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    border-radius: 999px;
+    box-shadow: none;
+  }
+
+  .modal-scale-btn:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text);
+    border-color: transparent;
+    transform: none;
+  }
+
+  .modal-scale-btn.active {
+    background: linear-gradient(135deg, var(--accent), var(--accent-hover));
+    border-color: rgba(129, 140, 248, 0.55);
+    color: #fff;
+    box-shadow: 0 4px 12px -3px var(--accent-glow);
   }
 
   .modal-body {
@@ -704,10 +743,31 @@
     overflow: hidden;
   }
 
-  .modal-media-stage img {
+  /* 1ページ分をすべて画面内に収める表示 */
+  .modal-media-stage.scale-fit img {
     width: 100%;
     height: 100%;
     object-fit: contain;
+    background: #111827;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 24px 60px -15px rgba(0, 0, 0, 0.85);
+  }
+
+  /* 表示エリアの幅に合わせて拡大表示（縦スクロールで閲覧） */
+  .modal-media-stage.scale-width {
+    display: block;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-right: 4px;
+  }
+
+  .modal-media-stage.scale-width img {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-width: none;
+    object-fit: initial;
     background: #111827;
     border: 1px solid var(--border);
     border-radius: 10px;
@@ -863,6 +923,10 @@
     <div class="modal-header">
       <div id="modalTitle" class="modal-title">プレビュー</div>
       <div class="modal-actions">
+        <div class="modal-scale-switcher" id="modalScaleSwitcher" role="group" aria-label="プレビュー表示サイズ">
+          <button type="button" class="modal-scale-btn active" data-scale="fit" title="1ページ分をすべて画面内に収めて表示">1ページ全体</button>
+          <button type="button" class="modal-scale-btn" data-scale="width" title="表示エリアの横幅に合わせて拡大表示（縦スクロール）">幅に合わせる</button>
+        </div>
         <button type="button" id="modalFullscreenBtn" title="モーダル／ブラウザの全画面表示を切り替え">⛶ 全画面切替</button>
         <button type="button" id="modalCloseBtn">✕ 閉じる</button>
       </div>
@@ -877,11 +941,13 @@
   const STORAGE_BG_KEY = 'a4_gallery_bg_config';
   const STORAGE_SORT_KEY = 'a4_gallery_public_sort';
   const STORAGE_MODE_KEY = 'a4_gallery_view_mode';
+  const STORAGE_MODAL_FIT_KEY = 'a4_gallery_modal_fit';
   const AUTO_REFRESH_INTERVAL_MS = 30000;
   const A4_RATIO = 1.414;
   const MIN_CARD_WIDTH = 120;
   const MAX_CARD_WIDTH = 420;
   const VIEW_MODES = ['gallery', 'compact', 'signage'];
+  const MODAL_SCALE_MODES = ['fit', 'width'];
   const ANIM_BG_CLASSES = ['bg-anim-gradient', 'bg-anim-aurora', 'bg-anim-grid', 'bg-anim-particles'];
 
   function getSavedViewMode() {
@@ -924,6 +990,55 @@
       const targetMode = btn.dataset.mode;
       if (targetMode) {
         applyViewMode(targetMode);
+      }
+    });
+  });
+
+  // --- モーダル表示サイズ（1ページ全体 / 幅に合わせる） ---
+  function getSavedModalScaleMode() {
+    try {
+      const s = String(localStorage.getItem(STORAGE_MODAL_FIT_KEY) || '').trim();
+      return MODAL_SCALE_MODES.includes(s) ? s : 'fit';
+    } catch {
+      return 'fit';
+    }
+  }
+
+  function saveModalScaleMode(scaleMode) {
+    try {
+      localStorage.setItem(STORAGE_MODAL_FIT_KEY, scaleMode);
+    } catch {
+      // 保存不可時は無視
+    }
+  }
+
+  let currentModalScaleMode = getSavedModalScaleMode();
+
+  function applyModalScaleMode(scaleMode) {
+    currentModalScaleMode = MODAL_SCALE_MODES.includes(scaleMode) ? scaleMode : 'fit';
+    saveModalScaleMode(currentModalScaleMode);
+
+    document.querySelectorAll('#modalScaleSwitcher .modal-scale-btn').forEach(btn => {
+      const isActive = btn.dataset.scale === currentModalScaleMode;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    });
+
+    const stage = modalBody ? modalBody.querySelector('.modal-media-stage') : null;
+    if (stage) {
+      stage.classList.toggle('scale-fit', currentModalScaleMode === 'fit');
+      stage.classList.toggle('scale-width', currentModalScaleMode === 'width');
+      if (currentModalScaleMode === 'width') {
+        stage.scrollTop = 0;
+      }
+    }
+  }
+
+  document.querySelectorAll('#modalScaleSwitcher .modal-scale-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const targetScale = btn.dataset.scale;
+      if (targetScale) {
+        applyModalScaleMode(targetScale);
       }
     });
   });
@@ -2056,6 +2171,7 @@
     applyBackgroundConfig(getBgConfig());
     syncConfigButtonAppearance();
     applyViewMode(currentViewMode);
+    applyModalScaleMode(currentModalScaleMode);
     loadPublicFiles({ silent: false });
     startAutoRefresh();
   });
@@ -2186,6 +2302,7 @@
     }
 
     modalBody.appendChild(stage);
+    applyModalScaleMode(currentModalScaleMode);
 
     const memoText = String(item.memo || '').trim();
     if (memoText) {
